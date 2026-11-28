@@ -40,7 +40,13 @@ function OutcomeCtl(c, page, step, extra, onRecord, compact) {
   return box;
 }
 const OC_OPEN = new Set();
-function pagesText(st, page, lines) { if (!(st && isLines(st.id) && lines)) return pageLabel(page); const n = ayahLineCount(page, lines[0], lines[1]); return `${pageLabel(page)} · الأسطر ${lines[0]}–${lines[1]}${n !== lines[1] - lines[0] + 1 ? ` (${n} أسطر آيات)` : ''}`; }
+function pagesText(st, page, lines) {
+  /* 0.18: مع الأسطر تُذكر السورة والآيات بدل أسماء سور الصفحة؛ الصفحة الكاملة تبقى «ص 562 · الملك» */
+  const ay = lines ? ayatText(page, lines[0], lines[1]) : '';
+  if (!(st && isLines(st.id) && lines)) return ay && (lines[0] > firstAyahLine(page) || lines[1] < lastAyahLine(page)) ? `ص ${page} · ${ay}` : pageLabel(page);
+  const n = ayahLineCount(page, lines[0], lines[1]);
+  return `${ay ? `ص ${page}` : pageLabel(page)} · الأسطر ${lines[0]}–${lines[1]}${n !== lines[1] - lines[0] + 1 ? ` (${n} أسطر آيات)` : ''}${ay ? ` = ${ay}` : ''}`;
+}
 
 /* مرشد الإعداد الأول (0.16): الخطوات بالترتيب في بطاقة واحدة. 0.16.10: بلا خطوة الجرد، وتختفي حين تكتمل الأوليان */
 function SetupCard() {
@@ -454,13 +460,16 @@ function MemorizeBox(c, a, st) {
   /* المعايرة: نصف صفحة افتراضياً في أول 10 أيام حفظ للكبيرين، ويمكن تغييره */
   const daysSoFar = isLines(c) ? 99 : new Set(Store.events.filter(e => e.type === 'new_page' && e.child === c).map(e => e.day)).size;
   if (a['half_' + c] == null) a['half_' + c] = daysSoFar < 10;
-  const half = el('input', { type: 'checkbox', onchange: e => { a['half_' + c] = e.target.checked; saveActive(); } }); half.checked = !!a['half_' + c];
+  const half = el('input', { type: 'checkbox', onchange: e => { a['half_' + c] = e.target.checked; saveActive(); UI.rerender(true); } }); half.checked = !!a['half_' + c];
   /* 0.17.1: عدد أسطر الآيات اليوم (اسم السورة والبسملة لا يُعدّان)، 4 على الأقل ما بقي في الصفحة 4 */
   const left = ayahLineCount(d.nextNew, d.nextLines[0], 15), minN = Math.min(4, left);
   const clampN = v => Math.min(left, Math.max(minN, Number.isInteger(v) ? v : ayahLineCount(d.nextNew, d.nextLines[0], d.nextLines[1])));
   const nIn = el('input', { type: 'number', class: 'n-lines', min: minN, max: left, value: clampN(a['n_' + c]), style: 'width:70px', onchange: e => { a['n_' + c] = clampN(Number(e.target.value)); saveActive(); UI.rerender(true); } });
   const span = () => nextAyahSpan(d.nextNew, d.nextLines[0] - 1, clampN(Number(nIn.value)));
-  box.append(el('div', { class: 'row between' }, el('span', null, `الجديد: ${pagesText(d, d.nextNew, isLines(c) ? span() : d.nextLines)}`), timerEl));
+  const shown = isLines(c) ? span() : (!d.pages[d.nextNew].linesDone && (half.checked || d.reduced) ? nextAyahSpan(d.nextNew, 0, 8) : d.nextLines);
+  box.append(el('div', { class: 'row between' }, el('span', null, `الجديد: ${pagesText(d, d.nextNew, shown)}`), timerEl));
+  const tl = shown ? tafsirLinks(d.nextNew, shown[0], shown[1]) : [];
+  if (tl.length) box.append(el('div', { class: 'row small', style: 'gap:6px;flex-wrap:wrap' }, tl.map(t => el('button', { class: 'ghost small', onclick: () => AppShell.openExternal(t.url) }, t.label))));
   if (isLines(c)) box.append(el('div', { class: 'row small' }, 'أسطر اليوم ', nIn, el('span', { class: 'muted' }, ` (أسطر آيات فقط، بلا اسم السورة والبسملة. المقدار اليومي ${d.dailyLines}، و4 على الأقل؛ تثبّته آية من صفحة الطفل ← «مقدار الحفظ اليومي»)`)));
   if (!isLines(c) && daysSoFar < 10) box.append(el('div', { class: 'muted' }, `أيام المعايرة: ${daysSoFar + 1} من 10 — نصف صفحة افتراضياً.`));
   if (d.paused && !a['override_' + c]) {
