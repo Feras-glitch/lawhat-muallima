@@ -95,6 +95,26 @@ Views.settings = function () {
       CHILD_ORDER.map(k => el('div', null, label(`${CHILD_DEFAULT_NAMES[k]} — ${hints[k]}`), ins[k])),
       el('button', { class: 'primary', onclick: () => { const names = {}; for (const k of CHILD_ORDER) { const v = ins[k].value.trim(); if (v) names[k] = v; } if (!Object.keys(names).length) { UI.toast('اكتبي اسماً واحداً على الأقل'); return; } Store.add({ type: 'names', names }); UI.savedToast('حُفظت الأسماء'); UI.rerender(); } }, 'حفظ الأسماء')));
   }
+  /* 0.17: ربط جهاز كل طفل بمقطع يومه. الرمز يصدره ولي الأمر ويُعرض مرة واحدة، وإصدار جديد يلغي السابق */
+  if (App.role.id === 'parent') {
+    const linked = Sync.role() === 'parent';
+    const issue = k => UI.confirm(`إصدار رمز جديد لجهاز ${CHILDREN[k].name}؟ الرمز السابق لهذا الطفل يتوقف عن العمل.`, async () => {
+      try {
+        const r = await Sync.deviceCode(k);
+        const box = el('textarea', { readonly: true, rows: 4, dir: 'ltr', style: 'width:100%;font-family:monospace;font-size:13px' }, r.link);
+        UI.modal(`رمز جهاز ${CHILDREN[k].name}`, el('div', null,
+          el('p', null, 'انسخ رابط الربط والصقه في تطبيق رفيق القرآن على جهاز الطفل (إعدادات الوالد ← ربط بلوحة المعلمة).'),
+          box,
+          el('button', { class: 'primary', onclick: async () => { try { await navigator.clipboard.writeText(r.link); UI.toast('نُسخ الرابط'); } catch (e) { box.select(); UI.toast('حدّد النص وانسخه يدوياً'); } } }, 'نسخ الرابط'),
+          el('p', { class: 'small muted' }, `الرمز وحده: ${r.code}`),
+          el('p', { class: 'small muted' }, 'لن يُعرض مرة أخرى. الرابط يقرأ مقطع هذا الطفل فقط، ولا يرى السجلات ولا يكتب شيئاً.')), []);
+      } catch (e) { UI.toast(e.message); }
+    });
+    const revoke = k => UI.confirm(`إلغاء رمز جهاز ${CHILDREN[k].name}؟ جهازه لن يقرأ مقطع اليوم حتى تصدر رمزاً جديداً.`, async () => { try { await Sync.deviceCode(k, true); UI.toast('أُلغي الرمز'); } catch (e) { UI.toast(e.message); } });
+    wrap.append(el('div', { class: 'card', id: 'device-codes' }, el('h2', null, 'أجهزة الأطفال'),
+      el('p', { class: 'small muted' }, linked ? 'اللوحة ترسل مقطع كل طفل لليوم إلى الخادم، وجهاز الطفل يقرؤه برمز خاص به بلا حساب ولا كلمة سر.' : 'يلزم دخول حساب ولي الأمر على الخادم لإصدار الرموز.'),
+      linked ? CHILD_ORDER.map(k => el('div', { class: 'row', style: 'gap:8px;margin:6px 0;align-items:center' }, el('span', { style: 'min-width:90px' }, CHILDREN[k].name), el('button', { onclick: () => issue(k) }, 'إصدار رمز'), el('button', { class: 'ghost', onclick: () => revoke(k) }, 'إلغاء الرمز'))) : null));
+  }
   /* 0.16.10: البرنامج يبدأ من الصفر بلا جرد. الجرد باقٍ هنا لطفل يدخل وهو يحفظ شيئاً */
   if (App.role.id === 'parent') adv.append(el('div', { class: 'card' }, el('h2', null, 'الجرد الأولي'), el('p', { class: 'small muted' }, 'غير مطلوب: الأطفال يبدؤون الحفظ من أوله. إن لزم إدخال محفوظ سابق لطفل، تنفذه آية من حسابها (وضع الصفحات في البعيد وألوانها من صلاحيتها وحدها)، ويظهر هنا أثره بعد المزامنة.')));
   if (App.role.id === 'aya') {

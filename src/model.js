@@ -633,10 +633,20 @@ function deriveChild(childId) {
   for (const list of [redsByOld, recent, waitPages, nearPool.slice().sort(byOld)]) for (const p of list) { if (pick.length >= limit) break; if (!pick.includes(p)) pick.push(p); }
   const redsToday = reds.filter(p => pick.includes(p)), redsOver = reds.filter(p => !pick.includes(p));
   const nearToday = redsToday.concat(pick.filter(p => !redsToday.includes(p)).sort((a, b) => (pages[b].memSeq || 0) - (pages[a].memSeq || 0) || b - a));
-  return { id: childId, pages, far, near, nearToday, reds, redsOver, waitingJuz, caps, dailyLines, currentJuz, lastNewPage, nextNew, nextLines, quota, cycleSessions, cycleDays, gapYellow, gapRed, todayFar, maxGap, maxGapPage, todayNew, yesterdayNew, paused, reduced, passedSurahs };
+  return { id: childId, pages, far, near, nearToday, reds, redsOver, waitingJuz, caps, dailyLines, currentJuz, lastNewPage, nextNew, nextLines, quota, cycleSessions, cycleDays, gapYellow, gapRed, todayFar, maxGap, maxGapPage, todayNew, todayNewEvs: newPages.filter(e => e.day === today), yesterdayNew, paused, reduced, passedSurahs };
 }
 
 /* آخر صفحة جديدة قبل اليوم (للبوابة) */
+/* مقطع اليوم الذي يُرسل إلى جهاز الطفل (0.17): ما سُجّل اليوم حفظاً جديداً إن وُجد، وإلا المقطع التالي في الخطة.
+   يُحسب من السجلات وحدها فيخرج واحداً على جهازي المعلمتين. لا مقطع في الخميس والجمعة ولا أثناء الإيقاف */
+function dailyPassage(childId) {
+  const d = deriveChild(childId);
+  const t = d.todayNewEvs;
+  if (t.length) { const page = t[0].page, same = t.filter(e => e.page === page); return { page, from: Math.min(...same.map(e => e.linesFrom || 1)), to: Math.max(...same.map(e => e.linesTo || 15)) }; }
+  const wd = App.now().getDay();
+  if (wd === 4 || wd === 5 || d.paused || d.nextNew == null) return null;
+  return { page: d.nextNew, from: d.nextLines[0], to: d.nextLines[1] };
+}
 function lastNewFor(childId, skipToday) {
   const today = todayKey();
   const list = Store.events.filter(e => e.child === childId && e.type === 'new_page' && (!skipToday || e.day !== today));

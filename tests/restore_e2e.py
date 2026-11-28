@@ -345,10 +345,10 @@ async def main():
         ok('C8 الرفع: المعرّف موجود بمحتوى آخر = تعارض معلن، لا «على الخادم»، والخادم لم يتغير، والتقرير لا يكتمل',
            srv == 'نسخة الخادم' and st['sv'] == 0 and st['cf'] == 1 and st['conflicts'] == 1 and 'تعارض' in st['status'] and r['report']['conflicts'] == 1 and r['report']['complete'] is False, {'srv': srv, **st, 'report': r['report']})
         r2 = await sync(d2)
-        posts = [x for x in shim.log if x['db'] == 'srv_cf' and x['method'] == 'POST' and x['token'].startswith('srv_cf|')]
+        posts = [x for x in shim.log if x['db'] == 'srv_cf' and x['method'] == 'POST' and x['res'] == 'events' and x['token'].startswith('srv_cf|')]
         n_before = len(posts)
         await sync(d2)
-        posts2 = [x for x in shim.log if x['db'] == 'srv_cf' and x['method'] == 'POST' and x['token'].startswith('srv_cf|')]
+        posts2 = [x for x in shim.log if x['db'] == 'srv_cf' and x['method'] == 'POST' and x['res'] == 'events' and x['token'].startswith('srv_cf|')]
         ok('C8 المتعارض لا يُعاد رفعه في كل جولة', len(posts2) == n_before, {'before': n_before, 'after': len(posts2)})
         await d2.evaluate("""(() => { App.view = 'settings'; UI.rerender(); [...document.querySelectorAll('button')].find(b => b.textContent === 'اعتماد نسخة الخادم').click(); [...document.querySelectorAll('.modal button')].find(b => b.textContent === 'نعم').click(); })()""")
         r = await sync(d2)

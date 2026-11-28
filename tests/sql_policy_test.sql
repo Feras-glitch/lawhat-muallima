@@ -107,3 +107,40 @@ do $$ declare n int; begin
   if exists (select 1 from public.events where id = 'asst-undo-aya') then raise exception 'FAIL: تراجع المساعدة عن آية موجود'; end if;
   raise notice 'PASS: عدد الصفوف النهائي 11 (كل المقبول فقط) ولا تعديل ولا حذف';
 end $$;
+
+-- ===== 0.17: مقطع اليوم ورموز الأجهزة =====
+grant usage on schema public to anon;
+grant select, insert, update, delete on public.daily_passage to authenticated;
+grant select, insert, update, delete on public.device_codes to authenticated, anon;
+do $$
+declare code text; n int; c text;
+begin
+  perform set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000a1', true); set local role authenticated;
+  perform public.t_ok('آية تكتب مقطع اليوم', $q$insert into public.daily_passage(child,day,page,line_from,line_to,by) values ('c3',current_date,591,1,4,'aya')$q$);
+  perform public.t_ok('آية تعدّل مقطع اليوم', $q$update public.daily_passage set line_to = 6 where child = 'c3'$q$);
+  perform public.t_deny('آية لا تكتب باسم المساعدة', $q$insert into public.daily_passage(child,day,page,line_from,line_to,by) values ('c1',current_date,562,1,15,'asst')$q$);
+  perform public.t_deny('آية لا تصدر رمز جهاز', $q$select public.create_device_code('c3')$q$);
+  select count(*) into n from public.device_codes; if n <> 0 then raise exception 'FAIL: آية ترى جدول الرموز'; end if;
+  reset role;
+  perform set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000a3', true); set local role authenticated;
+  perform public.t_deny('ولي الأمر لا يكتب مقطعاً', $q$insert into public.daily_passage(child,day,page,line_from,line_to,by) values ('c2',current_date,562,1,15,'aya')$q$);
+  perform public.t_zero('ولي الأمر لا يعدّل مقطعاً', $q$update public.daily_passage set line_to = 15$q$);
+  perform public.t_zero('لا حذف للمقاطع', $q$delete from public.daily_passage$q$);
+  code := public.create_device_code('c3');
+  if code !~ '^[A-HJKMNP-TV-Z2-9]{16}$' then raise exception 'FAIL: صيغة الرمز %', code; end if;
+  reset role;
+  perform set_config('request.jwt.claim.sub', '', true); set local role anon;
+  select count(*), min(t.child) into n, c from public.passage_for_device(substr(code,1,4) || '-' || lower(substr(code,5))) t;
+  if n <> 1 or c <> 'c3' then raise exception 'FAIL: جهاز الطفل لم يقرأ مقطعه (%)', n; end if;
+  select count(*) into n from public.passage_for_device('AAAAAAAAAAAAAAAA'); if n <> 0 then raise exception 'FAIL: رمز خاطئ قرأ'; end if;
+  select count(*) into n from public.passage_for_device(null); if n <> 0 then raise exception 'FAIL: رمز فارغ قرأ'; end if;
+  select count(*) into n from public.device_codes; if n <> 0 then raise exception 'FAIL: الجهاز يرى جدول الرموز'; end if;
+  perform public.t_deny('جهاز الطفل لا يصدر رمزاً', $q$select public.create_device_code('c1')$q$);
+  reset role;
+  perform set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000a3', true); set local role authenticated;
+  perform public.create_device_code('c3');
+  reset role; set local role anon;
+  select count(*) into n from public.passage_for_device(code); if n <> 0 then raise exception 'FAIL: الرمز القديم ما زال يعمل بعد إصدار جديد'; end if;
+  reset role;
+  raise notice 'PASS: مقطع اليوم ورموز الأجهزة (13 فحصاً)';
+end $$;

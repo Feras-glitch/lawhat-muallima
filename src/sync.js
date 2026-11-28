@@ -137,6 +137,7 @@ const Sync = {
         if (!k.ownPending && !k.othersTotal && !st.rejected.length && !Store.openConflicts('server:' + c.id).length) { await this.reconcile(c); n += await this.pull(c); }
       }
       if (this.lastIds && this.lastIds.sid === c.id) this.writeReport(c);
+      await this.pushPassages(c);
       this.guard(c);
       const rejN = st.rejected.length;
       this.lastOk = Date.now();
@@ -145,6 +146,41 @@ const Sync = {
       if (n) UI.rerender();
     } catch (err) { this.lastError = err.message; }
     finally { this.busy = false; UI.renderStatus(); }
+  },
+
+  /* ===== مقطع اليوم لأجهزة الأطفال (0.17) =====
+     المعلمتان فقط ترفعانه، وما لم يتغيّر لا يُرسل. فشله لا يوقف المزامنة ولا يُعدّ خطأ: خادم قديم بلا الجدول يُتجاهل */
+  async pushPassages(c) {
+    try {
+      const role = this.role(); if (role !== 'aya' && role !== 'asst') return 0;
+      const st = this.st(c.id); if (!st) return 0;
+      const day = todayKey(), sent = st.passages || {}, rows = [], keys = {};
+      for (const child of CHILD_ORDER) {
+        const p = dailyPassage(child); if (!p) continue;
+        const k = `${day}|${p.page}|${p.from}|${p.to}`;
+        if (sent[child] === k) continue;
+        keys[child] = k; rows.push({ child, day, page: p.page, line_from: p.from, line_to: p.to, by: role, updated_at: new Date().toISOString() });
+      }
+      if (!rows.length) return 0;
+      const r = await fetch(`${c.url}/rest/v1/daily_passage?on_conflict=child,day`, { method: 'POST', headers: Object.assign(this.headers(true), { Prefer: 'resolution=merge-duplicates,return=minimal' }), body: JSON.stringify(rows) });
+      if (!r.ok) { this.passageError = r.status; return 0; }
+      if (this.sid() !== c.id) return 0;
+      st.passages = Object.assign({}, sent, keys); this.passageError = null;
+      return rows.length;
+    } catch (e) { this.passageError = 'net'; return 0; }
+  },
+  /* رمز جهاز الطفل: يصدره حساب ولي الأمر، ويُعرض مرة واحدة. الرابط يجمع عنوان الخادم ومفتاحه العام والرمز ليُلصق في تطبيق الطفل */
+  async deviceCode(child, revoke) {
+    const c = this.cfg(); if (!c || this.role() !== 'parent') throw new Error('يلزم دخول حساب ولي الأمر على الخادم');
+    if (!(await this.refresh())) throw new Error('انتهت الجلسة، أعد الدخول');
+    const r = await fetch(`${c.url}/rest/v1/rpc/${revoke ? 'revoke_device_code' : 'create_device_code'}`, { method: 'POST', headers: this.headers(true), body: JSON.stringify({ p_child: child }) });
+    if (!r.ok) throw new Error(r.status === 404 ? 'الخادم لم يُحدَّث بعد: نفّذ SQL الإعداد الجديد' : 'تعذّر الطلب (' + r.status + ')');
+    if (revoke) return null;
+    const code = await r.json();
+    if (typeof code !== 'string' || !/^[A-Z2-9]{16}$/.test(code)) throw new Error('رد غير متوقع من الخادم');
+    const pretty = code.match(/.{4}/g).join('-');
+    const link = 'rq1.' + btoa(JSON.stringify({ u: c.url, k: c.key, c: code })).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    return { code: pretty, link };
   },
 
   /* ===== الرفع: سجلات الدور الحالي التي ليست على هذا الخادم؛ العادية أولاً ثم التراجعات، بدفعات ===== */
@@ -366,5 +402,81 @@ create policy "insert_own_role" on public.events for insert to authenticated wit
     select 1 from public.events t where t.id = events.payload->>'target' and t.type <> 'undo'
       and (t.by = public.my_role() or (public.my_role() = 'aya' and t.by = 'asst'))))
 );
+-- ===== 0.17: مقطع اليوم لأجهزة الأطفال، ورموز الأجهزة =====
+-- مقطع اليوم: تكتبه المعلمتان، يقرؤه أصحاب الأدوار، ولا يُحذف. جهاز الطفل يقرؤه بالدالة أدناه فقط
+create table if not exists public.daily_passage (
+  child text not null check (child in ('c1','c2','c3')),
+  day date not null,
+  page int not null check (page between 1 and 604),
+  line_from int not null check (line_from between 1 and 15),
+  line_to int not null check (line_to between 1 and 15),
+  by text not null check (by in ('aya','asst')),
+  updated_at timestamptz not null default now(),
+  primary key (child, day),
+  check (line_to >= line_from)
+);
+alter table public.daily_passage enable row level security;
+drop policy if exists passage_read_family on public.daily_passage;
+drop policy if exists passage_insert_teacher on public.daily_passage;
+drop policy if exists passage_update_teacher on public.daily_passage;
+create policy passage_read_family on public.daily_passage for select to authenticated
+  using ((select public.my_role()) in ('aya','asst','parent'));
+create policy passage_insert_teacher on public.daily_passage for insert to authenticated
+  with check ((select public.my_role()) in ('aya','asst') and by = (select public.my_role()));
+create policy passage_update_teacher on public.daily_passage for update to authenticated
+  using ((select public.my_role()) in ('aya','asst'))
+  with check ((select public.my_role()) in ('aya','asst') and by = (select public.my_role()));
+-- رموز الأجهزة: تُخزَّن بصمة الرمز لا الرمز. لا سياسات: لا يصل إليها أحد إلا عبر الدوال
+create table if not exists public.device_codes (
+  code_hash text primary key,
+  child text not null check (child in ('c1','c2','c3')),
+  created_at timestamptz not null default now(),
+  revoked_at timestamptz
+);
+alter table public.device_codes enable row level security;
+create unique index if not exists device_codes_one_active on public.device_codes (child) where revoked_at is null;
+-- ولي الأمر يصدر رمزاً لطفل، والسابق يُلغى. الرمز يُعاد مرة واحدة ولا يُسترجع بعدها
+create or replace function public.create_device_code(p_child text) returns text
+language plpgsql security definer set search_path = '' as $fn$
+declare
+  alphabet constant text := 'ABCDEFGHJKMNPQRSTVWXYZ23456789AB';
+  raw bytea; pick int[] := array[0,1,2,3,4,5,9,10,11,12,13,14,15,16,17,18];
+  code text := ''; i int;
+begin
+  if (select public.my_role()) is distinct from 'parent' then raise exception 'not allowed' using errcode = '42501'; end if;
+  if p_child not in ('c1','c2','c3') then raise exception 'bad child' using errcode = '22023'; end if;
+  raw := uuid_send(gen_random_uuid()) || uuid_send(gen_random_uuid());
+  foreach i in array pick loop
+    code := code || substr(alphabet, (get_byte(raw, i) % 32) + 1, 1);
+  end loop;
+  update public.device_codes set revoked_at = now() where child = p_child and revoked_at is null;
+  insert into public.device_codes (code_hash, child) values (encode(sha256(convert_to(code, 'UTF8')), 'hex'), p_child);
+  return code;
+end $fn$;
+create or replace function public.revoke_device_code(p_child text) returns void
+language plpgsql security definer set search_path = '' as $fn$
+begin
+  if (select public.my_role()) is distinct from 'parent' then raise exception 'not allowed' using errcode = '42501'; end if;
+  update public.device_codes set revoked_at = now() where child = p_child and revoked_at is null;
+end $fn$;
+-- جهاز الطفل: يعطي الرمز فيأخذ مقاطع طفله وحده لآخر 7 أيام. لا يرى السجلات ولا يكتب شيئاً
+create or replace function public.passage_for_device(p_code text)
+returns table (child text, day date, page int, line_from int, line_to int)
+language sql stable security definer set search_path = '' as $fn$
+  select p.child, p.day, p.page, p.line_from, p.line_to
+  from public.device_codes d
+  join public.daily_passage p on p.child = d.child
+  where d.code_hash = encode(sha256(convert_to(upper(replace(coalesce(p_code,''), '-', '')), 'UTF8')), 'hex')
+    and d.revoked_at is null
+    and p.day >= current_date - 7
+  order by p.day desc
+  limit 8
+$fn$;
+revoke all on function public.create_device_code(text) from public, anon;
+revoke all on function public.revoke_device_code(text) from public, anon;
+grant execute on function public.create_device_code(text) to authenticated;
+grant execute on function public.revoke_device_code(text) to authenticated;
+revoke all on function public.passage_for_device(text) from public;
+grant execute on function public.passage_for_device(text) to anon, authenticated;
 -- ثم: Authentication > Users > أنشئ ثلاثة مستخدمين بالبريد وكلمة السر،
 -- ثم في Table Editor > profiles أضف صفاً لكل مستخدم: user_id (من صفحة المستخدم) و role: aya / asst / parent`;

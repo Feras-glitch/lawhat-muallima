@@ -33,6 +33,7 @@ DISK = """(async () => {
 # خادم محاكى صغير (للفرع المحلي): صفوف بالمعرّف، ويعيد ما أُدرج فعلاً، ويعدّ طلبات المطابقة
 MOCK_SERVER = """(rowsIn) => { const rows = new Map(rowsIn.map(r => [r.id, r])); window.__fetchIds = 0;
   window.fetch = async (u, o) => { const s = String(u); if (s.includes('/profiles?')) return { ok: true, json: async () => [{ role: Store.settings.sbRole }] };
+    if (s.includes('/daily_passage')) return { ok: true, json: async () => [] };
     if (o && o.method === 'POST') { const ins = []; for (const row of JSON.parse(o.body)) if (!rows.has(row.id)) { rows.set(row.id, Object.assign({}, row, { inserted_at: '2026-11-06T21:00:00Z' })); ins.push({ id: row.id }); } return { ok: true, json: async () => ins }; }
     const q = new URL(s).searchParams;
     if (q.get('select') === 'id' && q.get('order')) { window.__fetchIds++; return { ok: true, json: async () => [...rows.keys()].sort().map(id => ({ id })) }; }
