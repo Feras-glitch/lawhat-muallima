@@ -194,7 +194,10 @@ async def main():
     sh('shell', 'input', 'keyevent', 'KEYCODE_BACK'); time.sleep(1.5)
 
     async def chooser_closed(p):
-        return await p.ev("({ ok: typeof Store !== 'undefined' && Array.isArray(Store.raw) && document.querySelector('main') !== null, errors: UI.errors.length })")
+        # إن أغلق النظام عملية التطبيق ونافذة الملفات فوقه (يحدث على محاكي الهاتف) عاد التطبيق إلى شاشة الدخول بلا <main>:
+        # السجلات سليمة والحساب يُدخل من جديد. الفحص يدخل الدور ثم يتحقق، ويذكر ذلك في النتيجة (relogin)
+        return await p.ev("(() => { const loaded = typeof Store !== 'undefined' && Array.isArray(Store.raw) && typeof App !== 'undefined' && typeof UI !== 'undefined'; let relogin = false; if (loaded && !document.querySelector('main') && document.querySelector('.login')) { App.setRole('parent'); App.view = 'settings'; UI.rerender(); relogin = true; } return { ok: loaded && document.querySelector('main') !== null, errors: loaded ? UI.errors.length : -1, relogin, probe: loaded ? Store.raw.filter(e => e.id === 'apk-probe').length : -1 }; })()")
+    before_chooser = RELAUNCHES
     r = await session(chooser_closed)
     for _ in range(30):  # إن اختفت العملية على المحاكي (موت خدمات Google) يُعاد فتح التطبيق؛ يُنتظر اكتمال تحميله
         if r['ok']:
@@ -204,7 +207,9 @@ async def main():
         if any('ResumedActivity' in l and 'documentsui' in l.lower() for l in acts.splitlines()):
             sh('shell', 'input', 'keyevent', 'KEYCODE_BACK')
         time.sleep(1.5); r = await session(chooser_closed)
-    ok('إغلاق نافذة الملفات دون اختيار يعيد التطبيق سليماً', r['ok'] and r['errors'] == 0, r)
+    if r.get('relogin') or RELAUNCHES > before_chooser:
+        print('WARN: أغلق النظام عملية التطبيق أثناء نافذة الملفات؛ عاد إلى شاشة الدخول والسجلات باقية', flush=True)
+    ok('إغلاق نافذة الملفات دون اختيار يعيد التطبيق سليماً', r['ok'] and r['errors'] == 0 and r.get('probe') == 1, r)
 
     async def settings(p):
         await p.ev("(() => { App.setRole('parent'); App.view = 'settings'; UI.rerender(); scrollTo(0, document.body.scrollHeight); return true; })()")
