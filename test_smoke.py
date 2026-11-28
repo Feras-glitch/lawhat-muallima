@@ -386,11 +386,14 @@ async def asserts():
         await page.evaluate("Store.add({type:'outcome',child:'c1',page:570,step:'far',result:'yellow',prompts:1}); App.view='now'; UI.rerender();")
         html = await page.evaluate("document.body.innerHTML")
         assert '[object' not in html
-        # (7) بطاقة الجرد تظهر قبل الجرد وتختفي بعده
+        # (7) 0.16.10: لا خطوة جرد في بطاقة الإعداد، والبداية من الصفر؛ زر الجرد باقٍ داخل «إدارة متقدمة»
         await page.evaluate("Store.reset(); App.view='now'; UI.rerender();")
-        assert 'الجرد الأولي' in await page.evaluate("document.querySelector('main').innerText")
-        await page.evaluate("for (const c of CHILD_ORDER) Store.add({type:'layer',child:c,page:604,layer:'far',color:'green'}); UI.rerender();")
-        assert await page.evaluate("[...document.querySelectorAll('.setup .ayahrow')].find(r => r.innerText.includes('الجرد الأولي')).classList.contains('setupdone')")
+        assert 'الجرد الأولي' not in await page.evaluate("document.querySelector('main').innerText")
+        assert await page.evaluate("deriveChild('c1').nextNew === 562 && deriveChild('c2').nextNew === 562 && deriveChild('c3').nextNew === 591")
+        await page.evaluate("App.setRole('aya'); App.view='settings'; UI.rerender();")
+        assert await page.evaluate("!![...document.querySelectorAll('details.adv button')].find(b => b.textContent.includes('عمّ وتبارك'))")
+        assert await page.evaluate("![...document.querySelectorAll('main > div > .card button, main .card:not(details.adv .card) button')].some(b => b.textContent.includes('عمّ وتبارك'))")
+        await page.evaluate("App.view='now'; UI.rerender();")
         await page.evaluate("App.setRole('aya'); Store.reset(); for (let p=562;p<=604;p++) Store.add({type:'layer',child:'c1',page:p,layer:'far',color:'green'});")
         # --- 0.9 ---
         # الطلاقة في السجل

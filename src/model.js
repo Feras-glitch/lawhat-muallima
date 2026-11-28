@@ -513,12 +513,16 @@ function fmtDay(k) { const d = parseDay(k); return `${DAY_NAMES[d.getDay()]} ${d
 /* ترتيب الحفظ الجديد لكل طفل */
 function newOrder(childId) {
   const seq = [];
+  /* 0.16.10: الأطفال الثلاثة يبدؤون من الصفر بلا جرد، وكل مرحلة بترتيب المصحف.
+     الصغير: من ص 591 (الطارق ثم الأعلى، وهي صفحة بداية الحزب 60) إلى الناس، ثم النبأ إلى البروج (582–590)، ثم تبارك.
+     الكبيران: تبارك ثم عمّ (من الملك إلى الناس)، ثم 28 و27 و26، ثم الباقي. */
   if (isLines(childId)) {
-    for (let p = 604; p >= 582; p--) seq.push(p); // جزء عمّ صاعداً من الناس
-    for (let p = 562; p <= 581; p++) seq.push(p); // ثم تبارك
+    for (let p = 591; p <= 604; p++) seq.push(p);
+    for (let p = 582; p <= 590; p++) seq.push(p);
+    for (let p = 562; p <= 581; p++) seq.push(p);
     for (let p = 542; p <= 561; p++) seq.push(p);
   } else {
-    for (const j of [28, 27, 26]) for (const p of juzPages(j)) seq.push(p);
+    for (const j of [29, 30, 28, 27, 26]) for (const p of juzPages(j)) seq.push(p);
     for (let p = 2; p <= 501; p++) seq.push(p);
   }
   return seq;

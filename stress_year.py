@@ -23,8 +23,11 @@ async (weeks) => {
   const setT = (dayIdx, h, m) => { Store.settings.timeOffset = (base - 8 * 3600000 + dayIdx * dayMs + h * 3600000 + m * 60000) - Date.now(); };
   // الجرد
   setT(0, 6, 0); App.setRole('aya');
-  for (const c of ['c1', 'c2']) for (let p = 562; p <= 604; p++) Store.add({ type: 'layer', child: c, page: p, layer: 'far', color: 'green' });
-  for (let p = 595; p <= 604; p++) Store.add({ type: 'layer', child: 'c3', page: p, layer: 'far', color: 'green' });
+  /* 0.16.10: البرنامج يبدأ من الصفر. INVENTORY=1 يعيد الجرد القديم (عمّ وتبارك للكبيرين، نصف عمّ للصغير) لقياس محفوظ كبير من اليوم الأول */
+  if (window.__INVENTORY) {
+    for (const c of ['c1', 'c2']) for (let p = 562; p <= 604; p++) Store.add({ type: 'layer', child: c, page: p, layer: 'far', color: 'green' });
+    for (let p = 595; p <= 604; p++) Store.add({ type: 'layer', child: 'c3', page: p, layer: 'far', color: 'green' });
+  }
   let rnd = 7; const R = () => { rnd = (rnd * 1103515245 + 12345) & 0x7fffffff; return rnd / 0x7fffffff; };
   const t0 = performance.now();
   for (let d = 0; d < weeks * 7; d++) {
@@ -78,6 +81,7 @@ async def main():
         await pg.goto(URL)
         await pg.click('.roles button:nth-child(1)'); await pg.fill('input[type=password]', '1111'); await pg.click('button.primary')
         weeks = int(os.environ.get("WEEKS","8"))
+        await pg.evaluate("window.__INVENTORY = " + ("true" if os.environ.get("INVENTORY") else "false"))
         gen = await pg.evaluate(f"({GEN})({weeks})")
         print('generated', gen)
         stats = await pg.evaluate(r"""() => {

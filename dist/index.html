@@ -164,7 +164,7 @@ button.opennow{border-color:var(--brand)}
 <body>
 <div id="app"></div>
 <script>
-const BUILD = {"version": "0.16.9", "commit": "1eefee9", "src": "2aefc60032", "built": "2026-11-28"};
+const BUILD = {"version": "0.16.10", "commit": "06e1f6c+تعديلات", "src": "04082982e6", "built": "2026-11-29"};
 /* ===== البيانات الثابتة: الأطفال، المصحف، الخطة ===== */
 /* الأطفال بمعرّفات لا تحمل أسماء: الأسماء ليست في الكود المنشور؛ تُدخل من الإعدادات وتُحفظ سجلاً على الخادم العائلي.
    c3 يحفظ بالأسطر (مقطع 4 أسطر)؛ c1 وc2 بالصفحة ويسيران معاً في الجلسات المشتركة */
@@ -874,12 +874,16 @@ function fmtDay(k) { const d = parseDay(k); return `${DAY_NAMES[d.getDay()]} ${d
 /* ترتيب الحفظ الجديد لكل طفل */
 function newOrder(childId) {
   const seq = [];
+  /* 0.16.10: الأطفال الثلاثة يبدؤون من الصفر بلا جرد، وكل مرحلة بترتيب المصحف.
+     الصغير: من ص 591 (الطارق ثم الأعلى، وهي صفحة بداية الحزب 60) إلى الناس، ثم النبأ إلى البروج (582–590)، ثم تبارك.
+     الكبيران: تبارك ثم عمّ (من الملك إلى الناس)، ثم 28 و27 و26، ثم الباقي. */
   if (isLines(childId)) {
-    for (let p = 604; p >= 582; p--) seq.push(p); // جزء عمّ صاعداً من الناس
-    for (let p = 562; p <= 581; p++) seq.push(p); // ثم تبارك
+    for (let p = 591; p <= 604; p++) seq.push(p);
+    for (let p = 582; p <= 590; p++) seq.push(p);
+    for (let p = 562; p <= 581; p++) seq.push(p);
     for (let p = 542; p <= 561; p++) seq.push(p);
   } else {
-    for (const j of [28, 27, 26]) for (const p of juzPages(j)) seq.push(p);
+    for (const j of [29, 30, 28, 27, 26]) for (const p of juzPages(j)) seq.push(p);
     for (let p = 2; p <= 501; p++) seq.push(p);
   }
   return seq;
@@ -1892,19 +1896,17 @@ function OutcomeCtl(c, page, step, extra, onRecord, compact) {
 const OC_OPEN = new Set();
 function pagesText(st, page, lines) { return st && isLines(st.id) && lines ? `${pageLabel(page)} · الأسطر ${lines[0]}–${lines[1]}` : pageLabel(page); }
 
-/* مرشد الإعداد الأول (0.16): الخطوات بالترتيب في بطاقة واحدة، تختفي حين تكتمل الثلاث الأولى */
+/* مرشد الإعداد الأول (0.16): الخطوات بالترتيب في بطاقة واحدة. 0.16.10: بلا خطوة الجرد، وتختفي حين تكتمل الأوليان */
 function SetupCard() {
   if (App.role.id === 'asst') return null;
-  const noInv = CHILD_ORDER.filter(c => !Store.events.some(e => e.type === 'layer' && e.child === c));
   const steps = [
     { done: !!familyNames(), t: 'أسماء الأطفال', d: 'تُكتب مرة واحدة وتظهر في كل الشاشات.', go: 'أسماء الأطفال' },
-    { done: !noInv.length, t: 'الجرد الأولي', d: App.role.id === 'aya' ? 'تسجيل المحفوظ الحالي لكل طفل. بدونه يقترح البرنامج صفحات خاطئة ولا تعمل حصة البعيد.' : 'تنفذه آية من حسابها بعد تسميع المحفوظ.', go: 'الجرد الأولي' },
     { done: !pinIsDefault(), t: 'تغيير رمز الدخول الأولي', d: `الرمز الأولي (${PIN_DEFAULTS[App.role.id]}) مكتوب على شاشة الدخول، فيعرفه كل من يفتح البرنامج.`, extra: pinField },
     { done: !!Sync.cfg(), opt: true, t: 'ربط خادم العائلة (للعمل الحقيقي)', d: 'يجمع أجهزة المعلمتين وولي الأمر. يمكن التجربة بدونه.', go: 'الخادم (الحسابات الثلاثة عبر الإنترنت)' },
   ];
-  if (steps.slice(0, 3).every(x => x.done)) return null;
+  if (steps.slice(0, 2).every(x => x.done)) return null;
   const open = h => { App.view = 'settings'; UI.rerender(); const t = [...document.querySelectorAll('main .card h2')].find(x => x.textContent === h); if (t) t.scrollIntoView({ block: 'start' }); window.scrollBy(0, -140); };
-  return el('div', { class: 'card setup', style: 'border:2px solid var(--yellow)' }, el('h2', null, 'الإعداد الأول'), el('p', { class: 'small muted' }, 'أربع خطوات بالترتيب قبل أول جلسة. تختفي هذه البطاقة حين تكتمل الثلاث الأولى.'),
+  return el('div', { class: 'card setup', style: 'border:2px solid var(--yellow)' }, el('h2', null, 'الإعداد الأول'), el('p', { class: 'small muted' }, 'ثلاث خطوات بالترتيب قبل أول جلسة. تختفي هذه البطاقة حين تكتمل الأوليان. لا جرد: الأطفال يبدؤون الحفظ من أوله.'),
     steps.map((x, i) => el('div', { class: 'ayahrow' + (x.done ? ' setupdone' : '') }, el('span', null, el('b', null, x.done ? `✓ ${x.t}` : `${i + 1}. ${x.t}`), x.opt ? el('span', { class: 'muted small' }, ' (اختياري الآن)') : null, x.done ? null : el('div', { class: 'small muted' }, x.d), !x.done && x.extra ? x.extra() : null), !x.done && x.go ? el('button', { class: 'ghost small', onclick: () => open(x.go) }, 'فتح') : null)));
 }
 
@@ -3390,7 +3392,7 @@ function pct(list) { const x = outcomeStats(list); return x.pct == null ? '—' 
 Views.settings = function () {
   const wrap = el('div'); const s = Store.settings;
   /* إدارة متقدمة (0.16): النادر والخطِر (استعادة الخادم، الوقت، مسح البيانات) مطوي في آخر الصفحة */
-  const adv = el('details', { class: 'adv', ontoggle: e => { App.sub.advOpen = e.currentTarget.open; } }, el('summary', null, 'إدارة متقدمة: استعادة الخادم، ساعة التجربة، مسح البيانات'));
+  const adv = el('details', { class: 'adv', ontoggle: e => { App.sub.advOpen = e.currentTarget.open; } }, el('summary', null, App.role.id === 'aya' ? 'إدارة متقدمة: إدخال محفوظ سابق (الجرد)' : 'إدارة متقدمة: الجرد، استعادة الخادم، ساعة التجربة، مسح البيانات'));
   if (App.sub.advOpen || s.timeOffset) adv.setAttribute('open', '');
   const due = BackupReminder(); if (due) wrap.append(due);
   const upd = AppUpdateBanner(); if (upd) wrap.append(upd);
@@ -3404,13 +3406,14 @@ Views.settings = function () {
       CHILD_ORDER.map(k => el('div', null, label(`${CHILD_DEFAULT_NAMES[k]} — ${hints[k]}`), ins[k])),
       el('button', { class: 'primary', onclick: () => { const names = {}; for (const k of CHILD_ORDER) { const v = ins[k].value.trim(); if (v) names[k] = v; } if (!Object.keys(names).length) { UI.toast('اكتبي اسماً واحداً على الأقل'); return; } Store.add({ type: 'names', names }); UI.savedToast('حُفظت الأسماء'); UI.rerender(); } }, 'حفظ الأسماء')));
   }
-  if (App.role.id === 'parent') wrap.append(el('div', { class: 'card' }, el('h2', null, 'الجرد الأولي'), el('p', { class: 'small muted' }, 'تنفذه آية من حسابها بعد تسميع المحفوظ الحالي (وضع الصفحات في البعيد وألوانها من صلاحيتها وحدها). يظهر هنا أثره بعد المزامنة.')));
+  /* 0.16.10: البرنامج يبدأ من الصفر بلا جرد. الجرد باقٍ هنا لطفل يدخل وهو يحفظ شيئاً */
+  if (App.role.id === 'parent') adv.append(el('div', { class: 'card' }, el('h2', null, 'الجرد الأولي'), el('p', { class: 'small muted' }, 'غير مطلوب: الأطفال يبدؤون الحفظ من أوله. إن لزم إدخال محفوظ سابق لطفل، تنفذه آية من حسابها (وضع الصفحات في البعيد وألوانها من صلاحيتها وحدها)، ويظهر هنا أثره بعد المزامنة.')));
   if (App.role.id === 'aya') {
-    const inv = el('div', { class: 'card' }, el('h2', null, 'الجرد الأولي'), el('p', { class: 'small muted' }, 'يُنفَّذ مرة واحدة بعد تسميع المحفوظ الحالي. يضع الصفحات في البعيد؛ ثم تُعدَّل ألوان صفحات مفردة من خريطة المصحف.'),
+    const inv = el('div', { class: 'card' }, el('h2', null, 'الجرد الأولي'), el('p', { class: 'small muted' }, 'غير مطلوب في البرنامج الحالي: الأطفال يبدؤون الحفظ من أوله (الأول والثاني من الملك، والثالث من صفحة الطارق والأعلى). يُستعمل فقط لإدخال محفوظ سابق في البعيد مباشرة بعد تسميعه؛ ثم تُعدَّل ألوان صفحات مفردة من خريطة المصحف.'),
       el('div', { class: 'btns' },
         el('button', { onclick: () => UI.confirm(`وضع جزءي عمّ وتبارك (562–604) في البعيد لـ${childName('both')} باللون الأخضر؟`, () => { for (const c of PAIR) for (let p = 562; p <= 604; p++) Store.add({ type: 'layer', child: c, page: p, layer: 'far', color: 'green' }); UI.savedToast('تم'); UI.rerender(); }) }, `${childName('both')}: عمّ وتبارك`),
         el('button', { onclick: () => UI.prompt(`${CHILDREN.c3.name}: من أي صفحة إلى 604 في البعيد؟ (نصف جزء عمّ ≈ من 595)`, 'رقم الصفحة', v => { if (v == null) return; const n = Number(v); if (!(Number.isInteger(n) && n >= 562 && n <= 604)) { UI.toast('رقم صفحة صحيح بين 562 و604'); return false; } for (let p = n; p <= 604; p++) Store.add({ type: 'layer', child: 'c3', page: p, layer: 'far', color: 'green' }); UI.savedToast('تم'); UI.rerender(); }, '595') }, `${CHILDREN.c3.name}: نصف عمّ`)));
-    wrap.append(inv);
+    adv.append(inv);
   }
   if (App.role.id === 'aya' || App.role.id === 'parent') {
     const pins = el('div', { class: 'card' }, el('h2', null, 'رموز الدخول المحلي'));

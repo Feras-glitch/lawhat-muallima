@@ -135,13 +135,13 @@ async def main():
 
         # R2-09 زر الخطأ في بوابة الأمس يفتح على صفحة الأمس ومقطعه؛ وفي الحفظ على الجديد
         pg = await fresh()
-        await pg.evaluate("(() => { Store.add({ type: 'new_page', child: 'c3', page: 604, linesFrom: 1, linesTo: 15, day: '2026-11-06' }); startSession(PLAN.find(s => s.kind === 'young_new')); })()")
+        await pg.evaluate("(() => { Store.add({ type: 'new_page', child: 'c3', page: 591, linesFrom: 1, linesTo: 15, day: '2026-11-06' }); startSession(PLAN.find(s => s.kind === 'young_new')); })()")
         await pg.get_by_role('button', name='تسجيل خطأ · الطفل الثالث', exact=True).click()
         r1 = await pg.evaluate("({ page: document.querySelector('.modal input[type=number]').value, seg: (document.querySelector('.modal').innerText.match(/الأسطر \\d+–\\d+/) || [''])[0] })")
         await pg.evaluate("document.querySelector('.modal-bg').remove(); const a = Store.settings.active; a.cur = 1; saveActive(); UI.rerender(true);")
         await pg.get_by_role('button', name='تسجيل خطأ · الطفل الثالث', exact=True).click()
         r2 = await pg.evaluate("({ page: document.querySelector('.modal input[type=number]').value, next: deriveChild('c3').nextNew })")
-        ok('R2-09 البوابة: ص604 ومقطع الأمس؛ خطوة الحفظ: الجديد ص603', r1 == {'page': '604', 'seg': 'الأسطر 1–15'} and r2 == {'page': '603', 'next': 603}, {'gate': r1, 'memorize': r2})
+        ok('R2-09 البوابة: ص591 ومقطع الأمس؛ خطوة الحفظ: الجديد ص592 (ترتيب 0.16.10)', r1 == {'page': '591', 'seg': 'الأسطر 1–15'} and r2 == {'page': '592', 'next': 592}, {'gate': r1, 'memorize': r2})
 
         # R2-10 بطاقات الطفل الثالث: ثلاث سور في ص604 مستقلة
         pg = await fresh()
@@ -156,10 +156,12 @@ async def main():
 
         # R2-11 الجرد لآية فقط؛ ولي الأمر يرى من ينفذه
         pg = await fresh('parent')
-        r = await pg.evaluate("(() => { App.view = 'settings'; UI.rerender(); const t = document.querySelector('main').innerText; return { btn: [...document.querySelectorAll('button')].some(b => b.textContent.includes('عمّ وتبارك')), note: t.includes('تنفذه آية') }; })()")
+        r = await pg.evaluate("(() => { App.sub.advOpen = true; App.view = 'settings'; UI.rerender(); const t = document.querySelector('main').innerText; return { btn: [...document.querySelectorAll('button')].some(b => b.textContent.includes('عمّ وتبارك')), note: t.includes('تنفذه آية') }; })()")
         ok('R2-11 ولي الأمر: لا زر جرد، وشرح أن آية تنفذه', r == {'btn': False, 'note': True}, r)
         pg = await fresh('aya')
         await pg.evaluate("App.view = 'settings'; UI.rerender();")
+        ok('R2-11 الجرد داخل «إدارة متقدمة» المطوية (تُفتح وحدها مع ساعة التجربة فقط) (0.16.10)', await pg.evaluate("(() => { const b = [...document.querySelectorAll('button')].find(x => x.textContent.includes('عمّ وتبارك')); return !!b && !!b.closest('details.adv') && (b.closest('details.adv').open === !!Store.settings.timeOffset); })()"))
+        await pg.evaluate("App.sub.advOpen = true; UI.rerender();")
         await pg.get_by_role('button', name='الطفل الأول والطفل الثاني: عمّ وتبارك', exact=True).click()
         await pg.locator('.modal').get_by_role('button', name='نعم', exact=True).click()
         n = await pg.evaluate("Store.raw.filter(e => e.type === 'layer').length")

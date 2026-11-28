@@ -42,19 +42,17 @@ function OutcomeCtl(c, page, step, extra, onRecord, compact) {
 const OC_OPEN = new Set();
 function pagesText(st, page, lines) { return st && isLines(st.id) && lines ? `${pageLabel(page)} · الأسطر ${lines[0]}–${lines[1]}` : pageLabel(page); }
 
-/* مرشد الإعداد الأول (0.16): الخطوات بالترتيب في بطاقة واحدة، تختفي حين تكتمل الثلاث الأولى */
+/* مرشد الإعداد الأول (0.16): الخطوات بالترتيب في بطاقة واحدة. 0.16.10: بلا خطوة الجرد، وتختفي حين تكتمل الأوليان */
 function SetupCard() {
   if (App.role.id === 'asst') return null;
-  const noInv = CHILD_ORDER.filter(c => !Store.events.some(e => e.type === 'layer' && e.child === c));
   const steps = [
     { done: !!familyNames(), t: 'أسماء الأطفال', d: 'تُكتب مرة واحدة وتظهر في كل الشاشات.', go: 'أسماء الأطفال' },
-    { done: !noInv.length, t: 'الجرد الأولي', d: App.role.id === 'aya' ? 'تسجيل المحفوظ الحالي لكل طفل. بدونه يقترح البرنامج صفحات خاطئة ولا تعمل حصة البعيد.' : 'تنفذه آية من حسابها بعد تسميع المحفوظ.', go: 'الجرد الأولي' },
     { done: !pinIsDefault(), t: 'تغيير رمز الدخول الأولي', d: `الرمز الأولي (${PIN_DEFAULTS[App.role.id]}) مكتوب على شاشة الدخول، فيعرفه كل من يفتح البرنامج.`, extra: pinField },
     { done: !!Sync.cfg(), opt: true, t: 'ربط خادم العائلة (للعمل الحقيقي)', d: 'يجمع أجهزة المعلمتين وولي الأمر. يمكن التجربة بدونه.', go: 'الخادم (الحسابات الثلاثة عبر الإنترنت)' },
   ];
-  if (steps.slice(0, 3).every(x => x.done)) return null;
+  if (steps.slice(0, 2).every(x => x.done)) return null;
   const open = h => { App.view = 'settings'; UI.rerender(); const t = [...document.querySelectorAll('main .card h2')].find(x => x.textContent === h); if (t) t.scrollIntoView({ block: 'start' }); window.scrollBy(0, -140); };
-  return el('div', { class: 'card setup', style: 'border:2px solid var(--yellow)' }, el('h2', null, 'الإعداد الأول'), el('p', { class: 'small muted' }, 'أربع خطوات بالترتيب قبل أول جلسة. تختفي هذه البطاقة حين تكتمل الثلاث الأولى.'),
+  return el('div', { class: 'card setup', style: 'border:2px solid var(--yellow)' }, el('h2', null, 'الإعداد الأول'), el('p', { class: 'small muted' }, 'ثلاث خطوات بالترتيب قبل أول جلسة. تختفي هذه البطاقة حين تكتمل الأوليان. لا جرد: الأطفال يبدؤون الحفظ من أوله.'),
     steps.map((x, i) => el('div', { class: 'ayahrow' + (x.done ? ' setupdone' : '') }, el('span', null, el('b', null, x.done ? `✓ ${x.t}` : `${i + 1}. ${x.t}`), x.opt ? el('span', { class: 'muted small' }, ' (اختياري الآن)') : null, x.done ? null : el('div', { class: 'small muted' }, x.d), !x.done && x.extra ? x.extra() : null), !x.done && x.go ? el('button', { class: 'ghost small', onclick: () => open(x.go) }, 'فتح') : null)));
 }
 

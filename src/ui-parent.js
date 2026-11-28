@@ -81,7 +81,7 @@ function pct(list) { const x = outcomeStats(list); return x.pct == null ? '—' 
 Views.settings = function () {
   const wrap = el('div'); const s = Store.settings;
   /* إدارة متقدمة (0.16): النادر والخطِر (استعادة الخادم، الوقت، مسح البيانات) مطوي في آخر الصفحة */
-  const adv = el('details', { class: 'adv', ontoggle: e => { App.sub.advOpen = e.currentTarget.open; } }, el('summary', null, 'إدارة متقدمة: استعادة الخادم، ساعة التجربة، مسح البيانات'));
+  const adv = el('details', { class: 'adv', ontoggle: e => { App.sub.advOpen = e.currentTarget.open; } }, el('summary', null, App.role.id === 'aya' ? 'إدارة متقدمة: إدخال محفوظ سابق (الجرد)' : 'إدارة متقدمة: الجرد، استعادة الخادم، ساعة التجربة، مسح البيانات'));
   if (App.sub.advOpen || s.timeOffset) adv.setAttribute('open', '');
   const due = BackupReminder(); if (due) wrap.append(due);
   const upd = AppUpdateBanner(); if (upd) wrap.append(upd);
@@ -95,13 +95,14 @@ Views.settings = function () {
       CHILD_ORDER.map(k => el('div', null, label(`${CHILD_DEFAULT_NAMES[k]} — ${hints[k]}`), ins[k])),
       el('button', { class: 'primary', onclick: () => { const names = {}; for (const k of CHILD_ORDER) { const v = ins[k].value.trim(); if (v) names[k] = v; } if (!Object.keys(names).length) { UI.toast('اكتبي اسماً واحداً على الأقل'); return; } Store.add({ type: 'names', names }); UI.savedToast('حُفظت الأسماء'); UI.rerender(); } }, 'حفظ الأسماء')));
   }
-  if (App.role.id === 'parent') wrap.append(el('div', { class: 'card' }, el('h2', null, 'الجرد الأولي'), el('p', { class: 'small muted' }, 'تنفذه آية من حسابها بعد تسميع المحفوظ الحالي (وضع الصفحات في البعيد وألوانها من صلاحيتها وحدها). يظهر هنا أثره بعد المزامنة.')));
+  /* 0.16.10: البرنامج يبدأ من الصفر بلا جرد. الجرد باقٍ هنا لطفل يدخل وهو يحفظ شيئاً */
+  if (App.role.id === 'parent') adv.append(el('div', { class: 'card' }, el('h2', null, 'الجرد الأولي'), el('p', { class: 'small muted' }, 'غير مطلوب: الأطفال يبدؤون الحفظ من أوله. إن لزم إدخال محفوظ سابق لطفل، تنفذه آية من حسابها (وضع الصفحات في البعيد وألوانها من صلاحيتها وحدها)، ويظهر هنا أثره بعد المزامنة.')));
   if (App.role.id === 'aya') {
-    const inv = el('div', { class: 'card' }, el('h2', null, 'الجرد الأولي'), el('p', { class: 'small muted' }, 'يُنفَّذ مرة واحدة بعد تسميع المحفوظ الحالي. يضع الصفحات في البعيد؛ ثم تُعدَّل ألوان صفحات مفردة من خريطة المصحف.'),
+    const inv = el('div', { class: 'card' }, el('h2', null, 'الجرد الأولي'), el('p', { class: 'small muted' }, 'غير مطلوب في البرنامج الحالي: الأطفال يبدؤون الحفظ من أوله (الأول والثاني من الملك، والثالث من صفحة الطارق والأعلى). يُستعمل فقط لإدخال محفوظ سابق في البعيد مباشرة بعد تسميعه؛ ثم تُعدَّل ألوان صفحات مفردة من خريطة المصحف.'),
       el('div', { class: 'btns' },
         el('button', { onclick: () => UI.confirm(`وضع جزءي عمّ وتبارك (562–604) في البعيد لـ${childName('both')} باللون الأخضر؟`, () => { for (const c of PAIR) for (let p = 562; p <= 604; p++) Store.add({ type: 'layer', child: c, page: p, layer: 'far', color: 'green' }); UI.savedToast('تم'); UI.rerender(); }) }, `${childName('both')}: عمّ وتبارك`),
         el('button', { onclick: () => UI.prompt(`${CHILDREN.c3.name}: من أي صفحة إلى 604 في البعيد؟ (نصف جزء عمّ ≈ من 595)`, 'رقم الصفحة', v => { if (v == null) return; const n = Number(v); if (!(Number.isInteger(n) && n >= 562 && n <= 604)) { UI.toast('رقم صفحة صحيح بين 562 و604'); return false; } for (let p = n; p <= 604; p++) Store.add({ type: 'layer', child: 'c3', page: p, layer: 'far', color: 'green' }); UI.savedToast('تم'); UI.rerender(); }, '595') }, `${CHILDREN.c3.name}: نصف عمّ`)));
-    wrap.append(inv);
+    adv.append(inv);
   }
   if (App.role.id === 'aya' || App.role.id === 'parent') {
     const pins = el('div', { class: 'card' }, el('h2', null, 'رموز الدخول المحلي'));
