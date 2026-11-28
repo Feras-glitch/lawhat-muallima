@@ -646,6 +646,11 @@ function dailyPassage(childId) {
   if (t.length) { const page = t[0].page, same = t.filter(e => e.page === page); return { page, from: Math.min(...same.map(e => e.linesFrom || 1)), to: Math.max(...same.map(e => e.linesTo || 15)) }; }
   const wd = App.now().getDay();
   if (wd === 4 || wd === 5 || d.paused || d.nextNew == null) return null;
+  /* أيام المعايرة (أول 10 أيام حفظ للكبيرين) أو قرار التخفيض: الجلسة تقترح نصف صفحة (8 أسطر آيات)، فيُرسل المقطع كذلك */
+  if (!isLines(childId) && d.pages[d.nextNew].linesDone === 0) {
+    const days = new Set(Store.events.filter(e => e.type === 'new_page' && e.child === childId).map(e => e.day)).size;
+    if (d.reduced || days < 10) { const h = nextAyahSpan(d.nextNew, 0, 8); return { page: d.nextNew, from: h[0], to: h[1] }; }
+  }
   return { page: d.nextNew, from: d.nextLines[0], to: d.nextLines[1] };
 }
 function lastNewFor(childId, skipToday) {
