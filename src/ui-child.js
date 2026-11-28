@@ -33,9 +33,10 @@ function ChildSummary(c) {
     d.reduced ? el('button', { class: 'btn-g', onclick: () => decisionModal(c, 'restore') }, 'استعادة المقدار') : (!isLines(c) ? el('button', { class: 'btn-y', onclick: () => decisionModal(c, 'reduce') }, 'تخفيض إلى نصف صفحة') : null),
     d.paused ? el('button', { class: 'btn-g', onclick: () => decisionModal(c, 'resume') }, 'استئناف الجديد') : el('button', { class: 'btn-r', onclick: () => decisionModal(c, 'pause') }, 'توقف الجديد'),
     el('button', { class: 'btn-g', onclick: () => juzPassModal(c) }, isLines(c) ? 'اعتماد سورة' : 'إجازة جزء'),
-    el('button', { class: 'ghost', onclick: () => capsModal(c) }, 'سقف المراجعة'))));
+    el('button', { class: 'ghost', onclick: () => capsModal(c) }, 'سقف المراجعة'),
+    isLines(c) ? el('button', { class: 'ghost', onclick: () => dailyModal(c) }, `مقدار الحفظ اليومي (${d.dailyLines} أسطر)`) : null)));
   const decisions = Store.events.filter(e => e.type === 'decision' && e.child === c).slice(-5).reverse();
-  if (decisions.length) wrap.append(el('div', { class: 'card' }, el('h3', null, 'آخر القرارات'), decisions.map(e => el('div', { class: 'small' }, `${fmtDay(e.day)} · ${decisionName(e.kind)}: ${e.text || ''}`))));
+  if (decisions.length) wrap.append(el('div', { class: 'card' }, el('h3', null, 'آخر القرارات'), decisions.map(e => el('div', { class: 'small' }, `${fmtDay(e.day)} · ${decisionName(e.kind)}${e.kind === 'daily' ? ` (${e.lines} أسطر)` : ''}: ${e.text || ''}`))));
   return wrap;
 }
 
@@ -58,6 +59,19 @@ function capsModal(c) {
     if (!(Number.isInteger(f) && f >= 1 && f <= 60)) { UI.toast('سقف البعيد عدد صحيح بين 1 و60'); return; }
     const ev = { type: 'decision', child: c, kind: 'caps', far: f, text: t.value.trim() }; if (!isLines(c)) ev.near = n;
     Store.add(ev); bg.remove(); UI.savedToast('سُجّل القرار'); UI.rerender();
+  } }, 'تسجيل')]);
+}
+/* مقدار الحفظ اليومي للطفل الذي يحفظ بالأسطر (0.16.10): تثبّته آية ويبقى حتى تغيّره؛ خانة الأسطر في الجلسة تبقى لتعديل يوم بعينه */
+function dailyModal(c) {
+  const d = deriveChild(c);
+  const n = el('input', { type: 'number', min: 4, max: 15, value: d.dailyLines, style: 'width:90px' });
+  const t = el('textarea', { placeholder: 'السبب بإيجاز (مثلاً: سور يحفظها من قبل)' });
+  const body = el('div', null, el('p', { class: 'muted small' }, `${CHILDREN[c].name} · المقدار الآن ${d.dailyLines} أسطر في اليوم. الصفحة 15 سطراً، والمقدار لا يتجاوز آخر الصفحة.`),
+    el('div', { class: 'row' }, label('أسطر الحفظ الجديد يومياً (4–15)'), n), t);
+  const bg = UI.modal('مقدار الحفظ اليومي', body, [el('button', { class: 'primary', onclick: () => {
+    const v = Number(n.value);
+    if (!(Number.isInteger(v) && v >= 4 && v <= 15)) { UI.toast('المقدار عدد صحيح بين 4 و15 سطراً'); return; }
+    Store.add({ type: 'decision', child: c, kind: 'daily', lines: v, text: t.value.trim() }); bg.remove(); UI.savedToast('سُجّل القرار'); UI.rerender();
   } }, 'تسجيل')]);
 }
 function juzPassModal(c) {
@@ -150,7 +164,7 @@ function eventText(e) {
     case 'layer': return `جرد: ${({ far: 'بعيد', near: 'قريب', none: 'غير محفوظ' })[e.layer]}${e.color ? ' ' + e.color : ''}`;
     case 'yellow_pass': return `آية سالمة ${SURAH_NAMES[e.surah - 1]} ${e.ayah}`;
     case 'session_done': return `جلسة: ${SESSION_KINDS[e.kind] ? SESSION_KINDS[e.kind].name : e.kind} · ${{ complete: 'اكتملت', partial: 'بقي جزء', stopped: 'توقفت' }[e.status] || 'اكتملت'}${e.proxyFor ? ' · نيابةً عن ' + ROLES[e.proxyFor].name : ''}${e.reason ? ' (' + e.reason + ')' : ''}${e.note ? ' · ' + e.note : ''}`;
-    case 'decision': return `قرار: ${decisionName(e.kind)}${e.kind === 'caps' ? ` (${e.near != null ? 'القريب ' + e.near + ' · ' : ''}البعيد ${e.far})` : ''} ${e.text || ''}`;
+    case 'decision': return `قرار: ${decisionName(e.kind)}${e.kind === 'caps' ? ` (${e.near != null ? 'القريب ' + e.near + ' · ' : ''}البعيد ${e.far})` : ''}${e.kind === 'daily' ? ` (${e.lines} أسطر)` : ''} ${e.text || ''}`;
     case 'names': return 'أسماء الأطفال';
     case 'mut_target': return `الموضع المشابه: ${SURAH_NAMES[e.target.surah - 1]}${e.target.ayah ? ' ' + e.target.ayah : ''}`;
     case 'card': return 'بطاقة';

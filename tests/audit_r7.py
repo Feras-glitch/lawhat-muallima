@@ -117,7 +117,26 @@ async def main():
         r = await pg.evaluate("({ setup: !!document.querySelector('.card.setup'), rows: [...document.querySelectorAll('.setup .ayahrow b')].map(x => x.textContent) })")
         ok('أول تشغيل: بطاقة «الإعداد الأول» بثلاث خطوات مرتبة بلا جرد (0.16.10)', r['setup'] and [x[:2] for x in r['rows']] == ['1.', '2.', '3.'] and not any('الجرد' in x for x in r['rows']), r['rows'])
         r = await pg.evaluate("(() => { const o1 = newOrder('c1'), o3 = newOrder('c3'); const d1 = deriveChild('c1'), d3 = deriveChild('c3'); return { c1: [d1.nextNew, d1.nextLines, o1[o1.indexOf(581) + 1], o1[o1.indexOf(604) + 1], o1[o1.indexOf(561) + 1]], c2: deriveChild('c2').nextNew, c3: [d3.nextNew, d3.nextLines, o3[o3.indexOf(604) + 1], o3[o3.indexOf(590) + 1], o3[o3.indexOf(581) + 1]], uniq: new Set(o1).size === o1.length && new Set(o3).size === o3.length, far: d1.far.length + d3.far.length }; })()")
-        ok('ترتيب الحفظ من الصفر: الكبيران من الملك (562) ثم عمّ ثم 28 ثم 27؛ الصغير من ص591 إلى 604 ثم 582–590 ثم تبارك ثم 28', r == {'c1': [562, [1, 15], 582, 542, 522], 'c2': 562, 'c3': [591, [1, 4], 582, 562, 542], 'uniq': True, 'far': 0}, r)
+        r = await pg.evaluate("""(() => {
+          const bad = [3, 16, 4.5].map(v => { const n = Store.raw.length; try { Store.add({ type: 'decision', child: 'c3', kind: 'daily', lines: v }); } catch (e) {} return Store.raw.length === n; });
+          const n0 = Store.raw.length; try { Store.add({ type: 'decision', child: 'c1', kind: 'daily', lines: 8 }); } catch (e) {} const pageChild = Store.raw.length === n0;
+          const before = deriveChild('c3').nextLines;
+          Store.add({ type: 'decision', child: 'c3', kind: 'daily', lines: 8, text: 'سور يحفظها' });
+          const d1 = deriveChild('c3'); const a = [d1.dailyLines, d1.nextLines];
+          Store.add({ type: 'new_page', child: 'c3', page: 591, linesFrom: 1, linesTo: 8 });
+          const b = deriveChild('c3').nextLines;
+          Store.add({ type: 'new_page', child: 'c3', page: 591, linesFrom: 9, linesTo: 15 });
+          const d3 = deriveChild('c3'); const c = [d3.nextNew, d3.nextLines];
+          Store.add({ type: 'decision', child: 'c3', kind: 'daily', lines: 5 });
+          const e = deriveChild('c3').nextLines;
+          App.view = 'children'; App.sub.child = 'c3'; UI.rerender();
+          return { bad, pageChild, before, a, b, c, e, c1: deriveChild('c1').nextLines };
+        })()""")
+        ok('مقدار الحفظ اليومي للصغير: يثبّته قرار آية (4–15) ويبقى حتى تغيّره، ولا يتجاوز آخر الصفحة، ولا يمس الكبيرين', r == {'bad': [True, True, True], 'pageChild': True, 'before': [1, 4], 'a': [8, [1, 8]], 'b': [9, 15], 'c': [592, [1, 8]], 'e': [1, 5], 'c1': [1, 15]}, r)
+        await pg.evaluate("Store.reset()"); await pg.wait_for_timeout(150); await pg.evaluate("App.view = 'now'; UI.rerender()")
+        r = await pg.evaluate("(() => { const o1 = newOrder('c1'), o3 = newOrder('c3'); const d1 = deriveChild('c1'), d3 = deriveChild('c3'); return { c1: [d1.nextNew, d1.nextLines, o1[o1.indexOf(581) + 1], o1[o1.indexOf(604) + 1], o1[o1.indexOf(561) + 1]], c2: deriveChild('c2').nextNew, c3: [d3.nextNew, d3.nextLines, o3[o3.indexOf(604) + 1], o3[o3.indexOf(590) + 1], o3[o3.indexOf(581) + 1]], uniq: new Set(o1).size === o1.length && new Set(o3).size === o3.length, far: d1.far.length + d3.far.length }; })()")
+        ok('بعد مسح السجلات يعود المقدار 4 والترتيب من أوله: الكبيران 562 والصغير 591', r['c1'][0] == 562 and r['c3'][:2] == [591, [1, 4]], r)
+        ok('ترتيب الحفظ من الصفر (إعادة): الكبيران من الملك (562) ثم عمّ ثم 28 ثم 27؛ الصغير من ص591 إلى 604 ثم 582–590 ثم تبارك ثم 28', r == {'c1': [562, [1, 15], 582, 542, 522], 'c2': 562, 'c3': [591, [1, 4], 582, 562, 542], 'uniq': True, 'far': 0}, r)
         await pg.fill('.pinfield input', '1111'); await pg.click('.pinfield button')
         ok('لا يُقبل رمز أولي رمزاً جديداً', await pg.evaluate("Store.settings.pins.aya") == '1111')
         await pg.fill('.pinfield input', '4827'); await pg.click('.pinfield button'); await pg.wait_for_timeout(100)

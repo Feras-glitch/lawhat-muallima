@@ -164,7 +164,7 @@ button.opennow{border-color:var(--brand)}
 <body>
 <div id="app"></div>
 <script>
-const BUILD = {"version": "0.16.10", "commit": "06e1f6c+تعديلات", "src": "04082982e6", "built": "2026-11-29"};
+const BUILD = {"version": "0.16.10", "commit": "e9e8e81+تعديلات", "src": "ecad932ac0", "built": "2026-11-29"};
 /* ===== البيانات الثابتة: الأطفال، المصحف، الخطة ===== */
 /* الأطفال بمعرّفات لا تحمل أسماء: الأسماء ليست في الكود المنشور؛ تُدخل من الإعدادات وتُحفظ سجلاً على الخادم العائلي.
    c3 يحفظ بالأسطر (مقطع 4 أسطر)؛ c1 وc2 بالصفحة ويسيران معاً في الجلسات المشتركة */
@@ -770,7 +770,9 @@ const Store = {
         return this.canUndo(e.by, t);
       }
       case 'error': return isPage(e.page) && oneOf(e.etype, ERROR_TYPES.map(t => t.id)) && (e.lines == null || (Array.isArray(e.lines) && isInt(e.lines[0], 1, 15) && isInt(e.lines[1], 1, 15) && e.lines[0] <= e.lines[1])) && (e.surah == null || isInt(e.surah, 1, 114)) && (e.ayah == null || isInt(e.ayah, 1, 286)) && (e.target == null || (typeof e.target === 'object' && isInt(e.target.surah, 1, 114) && (e.target.ayah == null || isInt(e.target.ayah, 1, 286))));
-      case 'decision': return oneOf(e.kind, ['repair', 'reduce', 'restore', 'pause', 'resume', 'override', 'juz', 'surah', 'caps']) && (e.text == null || typeof e.text === 'string')
+      case 'decision': return oneOf(e.kind, ['repair', 'reduce', 'restore', 'pause', 'resume', 'override', 'juz', 'surah', 'caps', 'daily']) && (e.text == null || typeof e.text === 'string')
+        /* مقدار الحفظ اليومي للطفل الذي يحفظ بالأسطر (0.16.10): 4–15 سطراً، بقرار آية، ويبقى حتى تغيّره */
+        && (e.kind !== 'daily' || (isInt(e.lines, 4, 15) && isLines(e.child)))
         /* سقف المراجعة اليومي (0.15): صفحات القريب وحصة البعيد، بقرار آية */
         && (e.kind !== 'caps' || ((e.near != null || e.far != null) && (e.near == null || isInt(e.near, 3, 40)) && (e.far == null || isInt(e.far, 1, 60))));
       /* أسماء الأطفال (0.15): ليست في الكود؛ سجل يكتبه ولي الأمر أو آية ويُزامَن لأصحاب الأدوار فقط */
@@ -899,6 +901,7 @@ function deriveChild(childId) {
   const newPages = [];
   const passedSurahs = new Set(); const passedDay = {};
   let paused = false, reduced = false;
+  let dailyLines = 4; /* مقدار الصغير اليومي بالأسطر؛ تثبّته آية بقرار «daily» */
   /* سقف المراجعة اليومي (0.15): القريب 10 صفحات، البعيد 8 للكبيرين و3 للصغير؛ تغيّره آية بقرار «caps» */
   const caps = { near: 10, far: isLines(childId) ? 3 : 8 };
   const today = todayKey();
@@ -938,7 +941,8 @@ function deriveChild(childId) {
     if (e.type === 'juz_passed') { const jp = juzPages(e.juz); for (const p of jp) if (pages[p].layer === 'near') { pages[p].lastFar = e.day; pages[p].lastReview = e.day; farEnter(pages[p], e.day); } for (const p of juzPages(e.juz)) if (pages[p].layer === 'near') pages[p].layer = 'far'; }
     if (e.type === 'surah_passed') { passedSurahs.add(e.surah); passedDay[e.surah] = e.day; }
     if (e.type === 'decision') { if (e.kind === 'pause') paused = true; if (e.kind === 'resume') paused = false; if (e.kind === 'reduce') reduced = true; if (e.kind === 'restore') reduced = false;
-      if (e.kind === 'caps') { if (e.near != null) caps.near = e.near; if (e.far != null) caps.far = e.far; } }
+      if (e.kind === 'caps') { if (e.near != null) caps.near = e.near; if (e.far != null) caps.far = e.far; }
+      if (e.kind === 'daily' && isLines(childId)) dailyLines = e.lines; }
   }
   /* صفحة القريب تنتقل إلى البعيد حين تُعتمد كل سورها التي بدأها الطفل */
   if (passedSurahs.size) for (const p of Object.keys(pages).map(Number)) { const pg = pages[p]; if (pg.layer !== 'near') continue; const ss = surahsOfPage(p); if (ss.every(x => passedSurahs.has(x))) { pg.layer = 'far'; const d = ss.map(x => passedDay[x]).sort().pop(); if (!pg.lastFar || pg.lastFar < d) { pg.lastFar = d; pg.lastReview = d; farEnter(pg, d); } } }
@@ -948,8 +952,8 @@ function deriveChild(childId) {
   let nextNew = null, nextLines = null;
   for (const p of order) {
     const pg = pages[p];
-    if (pg.layer === 'none') { nextNew = p; nextLines = [1, isLines(childId) ? 4 : (reduced ? 8 : 15)]; break; }
-    if (pg.layer === 'new' && pg.linesDone < 15) { nextNew = p; nextLines = [pg.linesDone + 1, isLines(childId) ? Math.min(15, pg.linesDone + 4) : 15]; break; }
+    if (pg.layer === 'none') { nextNew = p; nextLines = [1, isLines(childId) ? dailyLines : (reduced ? 8 : 15)]; break; }
+    if (pg.layer === 'new' && pg.linesDone < 15) { nextNew = p; nextLines = [pg.linesDone + 1, isLines(childId) ? Math.min(15, pg.linesDone + dailyLines) : 15]; break; }
   }
   // حصة البعيد
   /* الحصة: المحفوظ ÷ 8 جلسات بعيد (حد أدنى 7 للكبيرين و3 للصغير)، ولا تتجاوز سقف آية (0.15).
@@ -990,7 +994,7 @@ function deriveChild(childId) {
   for (const list of [redsByOld, recent, waitPages, nearPool.slice().sort(byOld)]) for (const p of list) { if (pick.length >= limit) break; if (!pick.includes(p)) pick.push(p); }
   const redsToday = reds.filter(p => pick.includes(p)), redsOver = reds.filter(p => !pick.includes(p));
   const nearToday = redsToday.concat(pick.filter(p => !redsToday.includes(p)).sort((a, b) => (pages[b].memSeq || 0) - (pages[a].memSeq || 0) || b - a));
-  return { id: childId, pages, far, near, nearToday, reds, redsOver, waitingJuz, caps, currentJuz, lastNewPage, nextNew, nextLines, quota, cycleSessions, cycleDays, gapYellow, gapRed, todayFar, maxGap, maxGapPage, todayNew, yesterdayNew, paused, reduced, passedSurahs };
+  return { id: childId, pages, far, near, nearToday, reds, redsOver, waitingJuz, caps, dailyLines, currentJuz, lastNewPage, nextNew, nextLines, quota, cycleSessions, cycleDays, gapYellow, gapRed, todayFar, maxGap, maxGapPage, todayNew, yesterdayNew, paused, reduced, passedSurahs };
 }
 
 /* آخر صفحة جديدة قبل اليوم (للبوابة) */
@@ -2311,7 +2315,7 @@ function MemorizeBox(c, a, st) {
   const half = el('input', { type: 'checkbox', onchange: e => { a['half_' + c] = e.target.checked; saveActive(); } }); half.checked = !!a['half_' + c];
   const linesIn = el('input', { type: 'number', min: d.nextLines[0] + 3, max: 15, value: a['lines_' + c] || d.nextLines[1], style: 'width:70px', onchange: e => { a['lines_' + c] = Number(e.target.value); saveActive(); } });
   box.append(el('div', { class: 'row between' }, el('span', null, `الجديد: ${pagesText(d, d.nextNew, isLines(c) ? [d.nextLines[0], Number(linesIn.value)] : d.nextLines)}`), timerEl));
-  if (isLines(c)) box.append(el('div', { class: 'row small' }, 'إلى السطر ', linesIn, el('span', { class: 'muted' }, ' (4 أسطر على الأقل؛ تزيد آية عند الاستطاعة)')));
+  if (isLines(c)) box.append(el('div', { class: 'row small' }, 'إلى السطر ', linesIn, el('span', { class: 'muted' }, ` (المقدار اليومي ${d.dailyLines} أسطر، و4 على الأقل؛ تثبّته آية من صفحة الطفل ← «مقدار الحفظ اليومي»)`)));
   if (!isLines(c) && daysSoFar < 10) box.append(el('div', { class: 'muted' }, `أيام المعايرة: ${daysSoFar + 1} من 10 — نصف صفحة افتراضياً.`));
   if (d.paused && !a['override_' + c]) {
     box.append(el('div', { class: 'alert red' }, 'قرار آية: الجديد متوقف لهذا الطفل. تُسمَّع المراجعة فقط.'), App.can('canDecide') ? el('button', { class: 'ghost', onclick: () => UI.prompt('سبب تجاوز قرار التوقف اليوم', 'السبب (يُوثَّق)', why => { if (!why) return; Store.add({ type: 'decision', child: c, kind: 'override', text: why }); a['override_' + c] = true; saveActive(); UI.rerender(true); }) }, 'تجاوز اليوم بسبب مسجّل') : null);
@@ -2545,7 +2549,7 @@ function alertsList() {
   for (const e of Store.events.filter(e => e.type === 'decision' && e.day >= ws)) out.push({ level: 'yellow', child: e.child, text: `قرار آية (${fmtDay(e.day)}): ${decisionName(e.kind)} — ${e.text || ''}` });
   return out;
 }
-function decisionName(k) { return { repair: 'صباح إصلاح', reduce: 'تخفيض المقدار', restore: 'استعادة المقدار', pause: 'توقف الجديد', resume: 'استئناف الجديد', override: 'تجاوز التوقف ليوم', juz: 'إجازة جزء', surah: 'اعتماد سورة', caps: 'سقف المراجعة' }[k] || k; }
+function decisionName(k) { return { repair: 'صباح إصلاح', reduce: 'تخفيض المقدار', restore: 'استعادة المقدار', pause: 'توقف الجديد', resume: 'استئناف الجديد', override: 'تجاوز التوقف ليوم', juz: 'إجازة جزء', surah: 'اعتماد سورة', caps: 'سقف المراجعة', daily: 'مقدار الحفظ اليومي' }[k] || k; }
 function AlertsCard() {
   const list = alertsList(); if (!list.length) return el('div');
   return el('div', { class: 'card' }, el('h2', null, 'تنبيهات'), list.map(a => el('div', { class: 'alert' + (a.level === 'red' ? ' red' : '') }, el('b', null, CHILDREN[a.child] ? CHILDREN[a.child].name + ': ' : ''), a.text)));
@@ -2644,9 +2648,10 @@ function ChildSummary(c) {
     d.reduced ? el('button', { class: 'btn-g', onclick: () => decisionModal(c, 'restore') }, 'استعادة المقدار') : (!isLines(c) ? el('button', { class: 'btn-y', onclick: () => decisionModal(c, 'reduce') }, 'تخفيض إلى نصف صفحة') : null),
     d.paused ? el('button', { class: 'btn-g', onclick: () => decisionModal(c, 'resume') }, 'استئناف الجديد') : el('button', { class: 'btn-r', onclick: () => decisionModal(c, 'pause') }, 'توقف الجديد'),
     el('button', { class: 'btn-g', onclick: () => juzPassModal(c) }, isLines(c) ? 'اعتماد سورة' : 'إجازة جزء'),
-    el('button', { class: 'ghost', onclick: () => capsModal(c) }, 'سقف المراجعة'))));
+    el('button', { class: 'ghost', onclick: () => capsModal(c) }, 'سقف المراجعة'),
+    isLines(c) ? el('button', { class: 'ghost', onclick: () => dailyModal(c) }, `مقدار الحفظ اليومي (${d.dailyLines} أسطر)`) : null)));
   const decisions = Store.events.filter(e => e.type === 'decision' && e.child === c).slice(-5).reverse();
-  if (decisions.length) wrap.append(el('div', { class: 'card' }, el('h3', null, 'آخر القرارات'), decisions.map(e => el('div', { class: 'small' }, `${fmtDay(e.day)} · ${decisionName(e.kind)}: ${e.text || ''}`))));
+  if (decisions.length) wrap.append(el('div', { class: 'card' }, el('h3', null, 'آخر القرارات'), decisions.map(e => el('div', { class: 'small' }, `${fmtDay(e.day)} · ${decisionName(e.kind)}${e.kind === 'daily' ? ` (${e.lines} أسطر)` : ''}: ${e.text || ''}`))));
   return wrap;
 }
 
@@ -2669,6 +2674,19 @@ function capsModal(c) {
     if (!(Number.isInteger(f) && f >= 1 && f <= 60)) { UI.toast('سقف البعيد عدد صحيح بين 1 و60'); return; }
     const ev = { type: 'decision', child: c, kind: 'caps', far: f, text: t.value.trim() }; if (!isLines(c)) ev.near = n;
     Store.add(ev); bg.remove(); UI.savedToast('سُجّل القرار'); UI.rerender();
+  } }, 'تسجيل')]);
+}
+/* مقدار الحفظ اليومي للطفل الذي يحفظ بالأسطر (0.16.10): تثبّته آية ويبقى حتى تغيّره؛ خانة الأسطر في الجلسة تبقى لتعديل يوم بعينه */
+function dailyModal(c) {
+  const d = deriveChild(c);
+  const n = el('input', { type: 'number', min: 4, max: 15, value: d.dailyLines, style: 'width:90px' });
+  const t = el('textarea', { placeholder: 'السبب بإيجاز (مثلاً: سور يحفظها من قبل)' });
+  const body = el('div', null, el('p', { class: 'muted small' }, `${CHILDREN[c].name} · المقدار الآن ${d.dailyLines} أسطر في اليوم. الصفحة 15 سطراً، والمقدار لا يتجاوز آخر الصفحة.`),
+    el('div', { class: 'row' }, label('أسطر الحفظ الجديد يومياً (4–15)'), n), t);
+  const bg = UI.modal('مقدار الحفظ اليومي', body, [el('button', { class: 'primary', onclick: () => {
+    const v = Number(n.value);
+    if (!(Number.isInteger(v) && v >= 4 && v <= 15)) { UI.toast('المقدار عدد صحيح بين 4 و15 سطراً'); return; }
+    Store.add({ type: 'decision', child: c, kind: 'daily', lines: v, text: t.value.trim() }); bg.remove(); UI.savedToast('سُجّل القرار'); UI.rerender();
   } }, 'تسجيل')]);
 }
 function juzPassModal(c) {
@@ -2761,7 +2779,7 @@ function eventText(e) {
     case 'layer': return `جرد: ${({ far: 'بعيد', near: 'قريب', none: 'غير محفوظ' })[e.layer]}${e.color ? ' ' + e.color : ''}`;
     case 'yellow_pass': return `آية سالمة ${SURAH_NAMES[e.surah - 1]} ${e.ayah}`;
     case 'session_done': return `جلسة: ${SESSION_KINDS[e.kind] ? SESSION_KINDS[e.kind].name : e.kind} · ${{ complete: 'اكتملت', partial: 'بقي جزء', stopped: 'توقفت' }[e.status] || 'اكتملت'}${e.proxyFor ? ' · نيابةً عن ' + ROLES[e.proxyFor].name : ''}${e.reason ? ' (' + e.reason + ')' : ''}${e.note ? ' · ' + e.note : ''}`;
-    case 'decision': return `قرار: ${decisionName(e.kind)}${e.kind === 'caps' ? ` (${e.near != null ? 'القريب ' + e.near + ' · ' : ''}البعيد ${e.far})` : ''} ${e.text || ''}`;
+    case 'decision': return `قرار: ${decisionName(e.kind)}${e.kind === 'caps' ? ` (${e.near != null ? 'القريب ' + e.near + ' · ' : ''}البعيد ${e.far})` : ''}${e.kind === 'daily' ? ` (${e.lines} أسطر)` : ''} ${e.text || ''}`;
     case 'names': return 'أسماء الأطفال';
     case 'mut_target': return `الموضع المشابه: ${SURAH_NAMES[e.target.surah - 1]}${e.target.ayah ? ' ' + e.target.ayah : ''}`;
     case 'card': return 'بطاقة';
@@ -3401,7 +3419,7 @@ Views.settings = function () {
   if (App.role.id === 'parent' || App.role.id === 'aya') {
     const cur = familyNames() || {};
     const ins = {}; for (const k of CHILD_ORDER) ins[k] = el('input', { maxlength: 30, value: cur[k] || '', placeholder: CHILD_DEFAULT_NAMES[k] });
-    const hints = { c1: 'يحفظ بالصفحة', c2: 'يحفظ بالصفحة، ويرافق الأول في الجلسات المشتركة', c3: 'يحفظ بالأسطر (مقطع 4 أسطر)' };
+    const hints = { c1: 'يحفظ بالصفحة', c2: 'يحفظ بالصفحة، ويرافق الأول في الجلسات المشتركة', c3: 'يحفظ بالأسطر (4 أسطر يومياً ما لم تغيّر آية المقدار)' };
     wrap.append(el('div', { class: 'card' }, el('h2', null, 'أسماء الأطفال'), el('p', { class: 'small muted' }, 'لا تُكتب الأسماء في البرنامج المنشور. تُحفظ هنا سجلاً على هذا الجهاز ثم على خادم العائلة، فلا يقرؤها إلا أصحاب الأدوار.'),
       CHILD_ORDER.map(k => el('div', null, label(`${CHILD_DEFAULT_NAMES[k]} — ${hints[k]}`), ins[k])),
       el('button', { class: 'primary', onclick: () => { const names = {}; for (const k of CHILD_ORDER) { const v = ins[k].value.trim(); if (v) names[k] = v; } if (!Object.keys(names).length) { UI.toast('اكتبي اسماً واحداً على الأقل'); return; } Store.add({ type: 'names', names }); UI.savedToast('حُفظت الأسماء'); UI.rerender(); } }, 'حفظ الأسماء')));

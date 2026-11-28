@@ -90,7 +90,7 @@ Views.settings = function () {
   if (App.role.id === 'parent' || App.role.id === 'aya') {
     const cur = familyNames() || {};
     const ins = {}; for (const k of CHILD_ORDER) ins[k] = el('input', { maxlength: 30, value: cur[k] || '', placeholder: CHILD_DEFAULT_NAMES[k] });
-    const hints = { c1: 'يحفظ بالصفحة', c2: 'يحفظ بالصفحة، ويرافق الأول في الجلسات المشتركة', c3: 'يحفظ بالأسطر (مقطع 4 أسطر)' };
+    const hints = { c1: 'يحفظ بالصفحة', c2: 'يحفظ بالصفحة، ويرافق الأول في الجلسات المشتركة', c3: 'يحفظ بالأسطر (4 أسطر يومياً ما لم تغيّر آية المقدار)' };
     wrap.append(el('div', { class: 'card' }, el('h2', null, 'أسماء الأطفال'), el('p', { class: 'small muted' }, 'لا تُكتب الأسماء في البرنامج المنشور. تُحفظ هنا سجلاً على هذا الجهاز ثم على خادم العائلة، فلا يقرؤها إلا أصحاب الأدوار.'),
       CHILD_ORDER.map(k => el('div', null, label(`${CHILD_DEFAULT_NAMES[k]} — ${hints[k]}`), ins[k])),
       el('button', { class: 'primary', onclick: () => { const names = {}; for (const k of CHILD_ORDER) { const v = ins[k].value.trim(); if (v) names[k] = v; } if (!Object.keys(names).length) { UI.toast('اكتبي اسماً واحداً على الأقل'); return; } Store.add({ type: 'names', names }); UI.savedToast('حُفظت الأسماء'); UI.rerender(); } }, 'حفظ الأسماء')));

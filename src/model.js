@@ -409,7 +409,9 @@ const Store = {
         return this.canUndo(e.by, t);
       }
       case 'error': return isPage(e.page) && oneOf(e.etype, ERROR_TYPES.map(t => t.id)) && (e.lines == null || (Array.isArray(e.lines) && isInt(e.lines[0], 1, 15) && isInt(e.lines[1], 1, 15) && e.lines[0] <= e.lines[1])) && (e.surah == null || isInt(e.surah, 1, 114)) && (e.ayah == null || isInt(e.ayah, 1, 286)) && (e.target == null || (typeof e.target === 'object' && isInt(e.target.surah, 1, 114) && (e.target.ayah == null || isInt(e.target.ayah, 1, 286))));
-      case 'decision': return oneOf(e.kind, ['repair', 'reduce', 'restore', 'pause', 'resume', 'override', 'juz', 'surah', 'caps']) && (e.text == null || typeof e.text === 'string')
+      case 'decision': return oneOf(e.kind, ['repair', 'reduce', 'restore', 'pause', 'resume', 'override', 'juz', 'surah', 'caps', 'daily']) && (e.text == null || typeof e.text === 'string')
+        /* مقدار الحفظ اليومي للطفل الذي يحفظ بالأسطر (0.16.10): 4–15 سطراً، بقرار آية، ويبقى حتى تغيّره */
+        && (e.kind !== 'daily' || (isInt(e.lines, 4, 15) && isLines(e.child)))
         /* سقف المراجعة اليومي (0.15): صفحات القريب وحصة البعيد، بقرار آية */
         && (e.kind !== 'caps' || ((e.near != null || e.far != null) && (e.near == null || isInt(e.near, 3, 40)) && (e.far == null || isInt(e.far, 1, 60))));
       /* أسماء الأطفال (0.15): ليست في الكود؛ سجل يكتبه ولي الأمر أو آية ويُزامَن لأصحاب الأدوار فقط */
@@ -538,6 +540,7 @@ function deriveChild(childId) {
   const newPages = [];
   const passedSurahs = new Set(); const passedDay = {};
   let paused = false, reduced = false;
+  let dailyLines = 4; /* مقدار الصغير اليومي بالأسطر؛ تثبّته آية بقرار «daily» */
   /* سقف المراجعة اليومي (0.15): القريب 10 صفحات، البعيد 8 للكبيرين و3 للصغير؛ تغيّره آية بقرار «caps» */
   const caps = { near: 10, far: isLines(childId) ? 3 : 8 };
   const today = todayKey();
@@ -577,7 +580,8 @@ function deriveChild(childId) {
     if (e.type === 'juz_passed') { const jp = juzPages(e.juz); for (const p of jp) if (pages[p].layer === 'near') { pages[p].lastFar = e.day; pages[p].lastReview = e.day; farEnter(pages[p], e.day); } for (const p of juzPages(e.juz)) if (pages[p].layer === 'near') pages[p].layer = 'far'; }
     if (e.type === 'surah_passed') { passedSurahs.add(e.surah); passedDay[e.surah] = e.day; }
     if (e.type === 'decision') { if (e.kind === 'pause') paused = true; if (e.kind === 'resume') paused = false; if (e.kind === 'reduce') reduced = true; if (e.kind === 'restore') reduced = false;
-      if (e.kind === 'caps') { if (e.near != null) caps.near = e.near; if (e.far != null) caps.far = e.far; } }
+      if (e.kind === 'caps') { if (e.near != null) caps.near = e.near; if (e.far != null) caps.far = e.far; }
+      if (e.kind === 'daily' && isLines(childId)) dailyLines = e.lines; }
   }
   /* صفحة القريب تنتقل إلى البعيد حين تُعتمد كل سورها التي بدأها الطفل */
   if (passedSurahs.size) for (const p of Object.keys(pages).map(Number)) { const pg = pages[p]; if (pg.layer !== 'near') continue; const ss = surahsOfPage(p); if (ss.every(x => passedSurahs.has(x))) { pg.layer = 'far'; const d = ss.map(x => passedDay[x]).sort().pop(); if (!pg.lastFar || pg.lastFar < d) { pg.lastFar = d; pg.lastReview = d; farEnter(pg, d); } } }
@@ -587,8 +591,8 @@ function deriveChild(childId) {
   let nextNew = null, nextLines = null;
   for (const p of order) {
     const pg = pages[p];
-    if (pg.layer === 'none') { nextNew = p; nextLines = [1, isLines(childId) ? 4 : (reduced ? 8 : 15)]; break; }
-    if (pg.layer === 'new' && pg.linesDone < 15) { nextNew = p; nextLines = [pg.linesDone + 1, isLines(childId) ? Math.min(15, pg.linesDone + 4) : 15]; break; }
+    if (pg.layer === 'none') { nextNew = p; nextLines = [1, isLines(childId) ? dailyLines : (reduced ? 8 : 15)]; break; }
+    if (pg.layer === 'new' && pg.linesDone < 15) { nextNew = p; nextLines = [pg.linesDone + 1, isLines(childId) ? Math.min(15, pg.linesDone + dailyLines) : 15]; break; }
   }
   // حصة البعيد
   /* الحصة: المحفوظ ÷ 8 جلسات بعيد (حد أدنى 7 للكبيرين و3 للصغير)، ولا تتجاوز سقف آية (0.15).
@@ -629,7 +633,7 @@ function deriveChild(childId) {
   for (const list of [redsByOld, recent, waitPages, nearPool.slice().sort(byOld)]) for (const p of list) { if (pick.length >= limit) break; if (!pick.includes(p)) pick.push(p); }
   const redsToday = reds.filter(p => pick.includes(p)), redsOver = reds.filter(p => !pick.includes(p));
   const nearToday = redsToday.concat(pick.filter(p => !redsToday.includes(p)).sort((a, b) => (pages[b].memSeq || 0) - (pages[a].memSeq || 0) || b - a));
-  return { id: childId, pages, far, near, nearToday, reds, redsOver, waitingJuz, caps, currentJuz, lastNewPage, nextNew, nextLines, quota, cycleSessions, cycleDays, gapYellow, gapRed, todayFar, maxGap, maxGapPage, todayNew, yesterdayNew, paused, reduced, passedSurahs };
+  return { id: childId, pages, far, near, nearToday, reds, redsOver, waitingJuz, caps, dailyLines, currentJuz, lastNewPage, nextNew, nextLines, quota, cycleSessions, cycleDays, gapYellow, gapRed, todayFar, maxGap, maxGapPage, todayNew, yesterdayNew, paused, reduced, passedSurahs };
 }
 
 /* آخر صفحة جديدة قبل اليوم (للبوابة) */
