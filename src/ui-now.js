@@ -40,7 +40,7 @@ function OutcomeCtl(c, page, step, extra, onRecord, compact) {
   return box;
 }
 const OC_OPEN = new Set();
-function pagesText(st, page, lines) { return st && isLines(st.id) && lines ? `${pageLabel(page)} · الأسطر ${lines[0]}–${lines[1]}` : pageLabel(page); }
+function pagesText(st, page, lines) { if (!(st && isLines(st.id) && lines)) return pageLabel(page); const n = ayahLineCount(page, lines[0], lines[1]); return `${pageLabel(page)} · الأسطر ${lines[0]}–${lines[1]}${n !== lines[1] - lines[0] + 1 ? ` (${n} أسطر آيات)` : ''}`; }
 
 /* مرشد الإعداد الأول (0.16): الخطوات بالترتيب في بطاقة واحدة. 0.16.10: بلا خطوة الجرد، وتختفي حين تكتمل الأوليان */
 function SetupCard() {
@@ -455,9 +455,13 @@ function MemorizeBox(c, a, st) {
   const daysSoFar = isLines(c) ? 99 : new Set(Store.events.filter(e => e.type === 'new_page' && e.child === c).map(e => e.day)).size;
   if (a['half_' + c] == null) a['half_' + c] = daysSoFar < 10;
   const half = el('input', { type: 'checkbox', onchange: e => { a['half_' + c] = e.target.checked; saveActive(); } }); half.checked = !!a['half_' + c];
-  const linesIn = el('input', { type: 'number', min: d.nextLines[0] + 3, max: 15, value: a['lines_' + c] || d.nextLines[1], style: 'width:70px', onchange: e => { a['lines_' + c] = Number(e.target.value); saveActive(); } });
-  box.append(el('div', { class: 'row between' }, el('span', null, `الجديد: ${pagesText(d, d.nextNew, isLines(c) ? [d.nextLines[0], Number(linesIn.value)] : d.nextLines)}`), timerEl));
-  if (isLines(c)) box.append(el('div', { class: 'row small' }, 'إلى السطر ', linesIn, el('span', { class: 'muted' }, ` (المقدار اليومي ${d.dailyLines} أسطر، و4 على الأقل؛ تثبّته آية من صفحة الطفل ← «مقدار الحفظ اليومي»)`)));
+  /* 0.17.1: عدد أسطر الآيات اليوم (اسم السورة والبسملة لا يُعدّان)، 4 على الأقل ما بقي في الصفحة 4 */
+  const left = ayahLineCount(d.nextNew, d.nextLines[0], 15), minN = Math.min(4, left);
+  const clampN = v => Math.min(left, Math.max(minN, Number.isInteger(v) ? v : ayahLineCount(d.nextNew, d.nextLines[0], d.nextLines[1])));
+  const nIn = el('input', { type: 'number', class: 'n-lines', min: minN, max: left, value: clampN(a['n_' + c]), style: 'width:70px', onchange: e => { a['n_' + c] = clampN(Number(e.target.value)); saveActive(); UI.rerender(true); } });
+  const span = () => nextAyahSpan(d.nextNew, d.nextLines[0] - 1, clampN(Number(nIn.value)));
+  box.append(el('div', { class: 'row between' }, el('span', null, `الجديد: ${pagesText(d, d.nextNew, isLines(c) ? span() : d.nextLines)}`), timerEl));
+  if (isLines(c)) box.append(el('div', { class: 'row small' }, 'أسطر اليوم ', nIn, el('span', { class: 'muted' }, ` (أسطر آيات فقط، بلا اسم السورة والبسملة. المقدار اليومي ${d.dailyLines}، و4 على الأقل؛ تثبّته آية من صفحة الطفل ← «مقدار الحفظ اليومي»)`)));
   if (!isLines(c) && daysSoFar < 10) box.append(el('div', { class: 'muted' }, `أيام المعايرة: ${daysSoFar + 1} من 10 — نصف صفحة افتراضياً.`));
   if (d.paused && !a['override_' + c]) {
     box.append(el('div', { class: 'alert red' }, 'قرار آية: الجديد متوقف لهذا الطفل. تُسمَّع المراجعة فقط.'), App.can('canDecide') ? el('button', { class: 'ghost', onclick: () => UI.prompt('سبب تجاوز قرار التوقف اليوم', 'السبب (يُوثَّق)', why => { if (!why) return; Store.add({ type: 'decision', child: c, kind: 'override', text: why }); a['override_' + c] = true; saveActive(); UI.rerender(true); }) }, 'تجاوز اليوم بسبب مسجّل') : null);
@@ -470,8 +474,8 @@ function MemorizeBox(c, a, st) {
     el('button', { class: 'primary', onclick: () => {
       const mins = a[tKey] ? Math.round((Date.now() - a[tKey]) / 60000) : null;
       let lines = d.nextLines.slice();
-      if (!isLines(c) && !partial && (half.checked || d.reduced)) lines = [1, 8];
-      if (isLines(c)) { const to = Math.min(15, Math.max(d.nextLines[0] + 3, Number(linesIn.value) || d.nextLines[1])); lines = [d.nextLines[0], to]; }
+      if (!isLines(c) && !partial && (half.checked || d.reduced)) lines = nextAyahSpan(d.nextNew, 0, 8);
+      if (isLines(c)) { lines = span(); a['n_' + c] = null; }
       Store.add({ type: 'new_page', child: c, page: d.nextNew, linesFrom: lines[0], linesTo: lines[1], minutes: mins });
       a[tKey] = null; if (!a.steps.includes(st.id)) a.steps.push(st.id); saveActive(); UI.savedToast('سُجّل الحفظ الجديد وحُفظ'); UI.rerender(true);
     } }, partial ? 'تم إكمال الصفحة' : 'تم الحفظ'),

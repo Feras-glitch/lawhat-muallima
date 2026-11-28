@@ -561,7 +561,7 @@ function deriveChild(childId) {
       pg.memSeq = ++memSeq; pg.memDay = e.day;
       pg.linesDone = Math.max(pg.linesDone, e.linesTo || 15);
       pg.lastReview = e.day;
-      if (pg.linesDone >= 15) { pg.layer = 'near'; lastNewPage = e.page; }
+      if (pg.linesDone >= lastAyahLine(e.page)) { pg.layer = 'near'; lastNewPage = e.page; }
       else { pg.layer = 'new'; lastNewPage = e.page; }
       currentJuz = juzOfPage(e.page);
     }
@@ -591,8 +591,9 @@ function deriveChild(childId) {
   let nextNew = null, nextLines = null;
   for (const p of order) {
     const pg = pages[p];
-    if (pg.layer === 'none') { nextNew = p; nextLines = [1, isLines(childId) ? dailyLines : (reduced ? 8 : 15)]; break; }
-    if (pg.layer === 'new' && pg.linesDone < 15) { nextNew = p; nextLines = [pg.linesDone + 1, isLines(childId) ? Math.min(15, pg.linesDone + dailyLines) : 15]; break; }
+    /* 0.17.1: المقدار بأسطر الآيات وحدها؛ اسم السورة والبسملة لا يُعدّان. المدى بالأسطر المطبوعة وقد يضمهما في وسطه */
+    if (pg.layer === 'none') { nextNew = p; nextLines = nextAyahSpan(p, 0, isLines(childId) ? dailyLines : (reduced ? 8 : 99)); break; }
+    if (pg.layer === 'new' && pg.linesDone < lastAyahLine(p)) { nextNew = p; nextLines = nextAyahSpan(p, pg.linesDone, isLines(childId) ? dailyLines : 99); break; }
   }
   // حصة البعيد
   /* الحصة: المحفوظ ÷ 8 جلسات بعيد (حد أدنى 7 للكبيرين و3 للصغير)، ولا تتجاوز سقف آية (0.15).

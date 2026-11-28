@@ -66,7 +66,7 @@ function dailyModal(c) {
   const d = deriveChild(c);
   const n = el('input', { type: 'number', min: 4, max: 15, value: d.dailyLines, style: 'width:90px' });
   const t = el('textarea', { placeholder: 'السبب بإيجاز (مثلاً: سور يحفظها من قبل)' });
-  const body = el('div', null, el('p', { class: 'muted small' }, `${CHILDREN[c].name} · المقدار الآن ${d.dailyLines} أسطر في اليوم. الصفحة 15 سطراً، والمقدار لا يتجاوز آخر الصفحة.`),
+  const body = el('div', null, el('p', { class: 'muted small' }, `${CHILDREN[c].name} · المقدار الآن ${d.dailyLines} أسطر في اليوم. تُعدّ أسطر الآيات وحدها: اسم السورة والبسملة لا يُحسبان، والمقدار لا يتجاوز آخر الصفحة.`),
     el('div', { class: 'row' }, label('أسطر الحفظ الجديد يومياً (4–15)'), n), t);
   const bg = UI.modal('مقدار الحفظ اليومي', body, [el('button', { class: 'primary', onclick: () => {
     const v = Number(n.value);
@@ -160,7 +160,7 @@ function eventText(e) {
     case 'outcome': return ['', stepN[e.step] || e.step, e.lines ? ` (الأسطر ${e.lines[0]}–${e.lines[1]})` : '', ': ', resultPill(e.result), e.prompts ? ` · تلقين ${e.prompts}` : '', e.tajweed === 'issue' ? ' · تجويد ⚠' : '', e.meaning === 'ok' ? ' · المعنى ✓' : e.meaning === 'support' ? ' · المعنى يحتاج دعماً' : ''];
     case 'error': { const t = ERROR_TYPES.find(x => x.id === e.etype); return `خطأ ${t ? t.name : e.etype}${e.surah ? ' · ' + SURAH_NAMES[e.surah - 1] + (e.ayah ? ' ' + e.ayah : '') : ''}${e.target ? ' ← ' + SURAH_NAMES[e.target.surah - 1] + ' ' + (e.target.ayah || '') : ''}${e.note ? ' · ' + e.note : ''}`; }
     case 'color': return ['لون: ', resultPill(e.color === 'green' ? 'clean' : e.color)];
-    case 'new_page': return `حفظ جديد${e.linesFrom && e.linesTo < 15 ? ` (الأسطر ${e.linesFrom}–${e.linesTo})` : ''}${e.minutes ? ` · ${e.minutes} د` : ''}`;
+    case 'new_page': return `حفظ جديد${e.linesFrom && e.page && (e.linesFrom > firstAyahLine(e.page) || e.linesTo < lastAyahLine(e.page)) ? ` (الأسطر ${e.linesFrom}–${e.linesTo})` : ''}${e.minutes ? ` · ${e.minutes} د` : ''}`;
     case 'layer': return `جرد: ${({ far: 'بعيد', near: 'قريب', none: 'غير محفوظ' })[e.layer]}${e.color ? ' ' + e.color : ''}`;
     case 'yellow_pass': return `آية سالمة ${SURAH_NAMES[e.surah - 1]} ${e.ayah}`;
     case 'session_done': return `جلسة: ${SESSION_KINDS[e.kind] ? SESSION_KINDS[e.kind].name : e.kind} · ${{ complete: 'اكتملت', partial: 'بقي جزء', stopped: 'توقفت' }[e.status] || 'اكتملت'}${e.proxyFor ? ' · نيابةً عن ' + ROLES[e.proxyFor].name : ''}${e.reason ? ' (' + e.reason + ')' : ''}${e.note ? ' · ' + e.note : ''}`;

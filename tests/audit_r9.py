@@ -53,27 +53,33 @@ async def main():
         pg = await fresh('aya')
         await pg.evaluate("setNow('2026-12-05T02:00:00Z')")
         r = await pg.evaluate("({ c1: dailyPassage('c1'), c2: dailyPassage('c2'), c3: dailyPassage('c3') })")
-        ok('من الصفر: الكبيران صفحة 562 كاملة، والأصغر 591 الأسطر 1–4', r == {'c1': {'page': 562, 'from': 1, 'to': 15}, 'c2': {'page': 562, 'from': 1, 'to': 15}, 'c3': {'page': 591, 'from': 1, 'to': 4}}, r)
+        ok('من الصفر: الكبيران صفحة 562 كاملة (أسطر الآيات 3–15)، والأصغر 591 أول 4 أسطر آيات (3–6)', r == {'c1': {'page': 562, 'from': 3, 'to': 15}, 'c2': {'page': 562, 'from': 3, 'to': 15}, 'c3': {'page': 591, 'from': 3, 'to': 6}}, r)
+
+        # ---- أسطر الآيات وحدها (0.17.1)
+        r = await pg.evaluate("({ a591: ayahLines(591), mid: nextAyahSpan(591, 6, 4), txt: pagesText({ id: 'c3' }, 591, [7, 12]), full: pagesText({ id: 'c3' }, 591, [3, 6]), last584: lastAyahLine(584), first585: firstAyahLine(585), p1: ayahLines(1), n: Object.keys(HEADER_LINES).length })")
+        ok('ص 591: أسطر الآيات 3–9 و12–15، و4 أسطر بعد السطر 6 = 7–12 تتخطى اسم الأعلى وبسملتها', r['a591'] == [3, 4, 5, 6, 7, 8, 9, 12, 13, 14, 15] and r['mid'] == [7, 12], r)
+        ok('العرض يذكر عدد أسطر الآيات حين يضم المدى اسم سورة', r['txt'].endswith('الأسطر 7–12 (4 أسطر آيات)') and r['full'].endswith('الأسطر 3–6'), r)
+        ok('صفحة تنتهي باسم السورة التالية (584) وصفحة تبدأ بالبسملة (585)، وص 1 ثمانية أسطر', r['last584'] == 14 and r['first585'] == 2 and r['p1'] == [2, 3, 4, 5, 6, 7, 8] and r['n'] == 116, r)
 
         # ---- الرفع عند المزامنة
         r = await pg.evaluate("(async () => { await Sync.run(); return { pass: window.__pass, err: Sync.lastError }; })()")
         rows = r['pass'][0]['rows'] if r['pass'] else []
-        ok('المزامنة ترفع مقاطع الأطفال الثلاثة في طلب واحد بلا خطأ', len(r['pass']) == 1 and r['err'] is None and [(x['child'], x['day'], x['page'], x['line_from'], x['line_to'], x['by']) for x in rows] == [('c1', '2026-12-05', 562, 1, 15, 'aya'), ('c2', '2026-12-05', 562, 1, 15, 'aya'), ('c3', '2026-12-05', 591, 1, 4, 'aya')], r)
+        ok('المزامنة ترفع مقاطع الأطفال الثلاثة في طلب واحد بلا خطأ', len(r['pass']) == 1 and r['err'] is None and [(x['child'], x['day'], x['page'], x['line_from'], x['line_to'], x['by']) for x in rows] == [('c1', '2026-12-05', 562, 3, 15, 'aya'), ('c2', '2026-12-05', 562, 3, 15, 'aya'), ('c3', '2026-12-05', 591, 3, 6, 'aya')], r)
         ok('الطلب دمج على (الطفل، اليوم)', 'on_conflict=child,day' in r['pass'][0]['url'] and 'merge-duplicates' in r['pass'][0]['prefer'], r['pass'][0]['url'])
         r = await pg.evaluate("(async () => { window.__pass = []; await Sync.run(); return window.__pass.length; })()")
         ok('ما لم يتغيّر لا يُرسل ثانية', r == 0, r)
 
         # ---- تغيير مقدار الأصغر يغيّر مقطعه وحده
         r = await pg.evaluate("(async () => { Store.add({ type: 'decision', kind: 'daily', child: 'c3', lines: 6 }); window.__pass = []; await Sync.run(); return window.__pass.map(x => x.rows); })()")
-        ok('قرار المقدار اليومي يُرسل مقطع الأصغر الجديد وحده', r == [[{**r[0][0]}]] and r[0][0]['child'] == 'c3' and r[0][0]['line_to'] == 6, r)
+        ok('قرار المقدار اليومي يُرسل مقطع الأصغر الجديد وحده', r == [[{**r[0][0]}]] and r[0][0]['child'] == 'c3' and r[0][0]['line_from'] == 3 and r[0][0]['line_to'] == 8, r)
 
         # ---- بعد تسجيل الحفظ: مقطع اليوم هو ما سُجّل لا مقطع الغد
-        r = await pg.evaluate("(async () => { Store.add({ type: 'new_page', child: 'c3', page: 591, linesFrom: 1, linesTo: 6 }); Store.add({ type: 'new_page', child: 'c1', page: 562, linesFrom: 1, linesTo: 15 }); window.__pass = []; await Sync.run(); return { c3: dailyPassage('c3'), c1: dailyPassage('c1'), next3: deriveChild('c3').nextLines, sent: window.__pass.length }; })()")
-        ok('بعد التسجيل يبقى مقطع اليوم كما حُفظ، ولا يُرسل شيء', r['c3'] == {'page': 591, 'from': 1, 'to': 6} and r['c1'] == {'page': 562, 'from': 1, 'to': 15} and r['next3'] == [7, 12] and r['sent'] == 0, r)
+        r = await pg.evaluate("(async () => { Store.add({ type: 'new_page', child: 'c3', page: 591, linesFrom: 3, linesTo: 8 }); Store.add({ type: 'new_page', child: 'c1', page: 562, linesFrom: 3, linesTo: 15 }); window.__pass = []; await Sync.run(); return { c3: dailyPassage('c3'), c1: dailyPassage('c1'), next3: deriveChild('c3').nextLines, sent: window.__pass.length }; })()")
+        ok('بعد التسجيل يبقى مقطع اليوم كما حُفظ، ولا يُرسل شيء', r['c3'] == {'page': 591, 'from': 3, 'to': 8} and r['c1'] == {'page': 562, 'from': 3, 'to': 15} and r['next3'] == [9, 15] and r['sent'] == 0, r)
 
         # ---- اليوم التالي: مقطع جديد
         r = await pg.evaluate("(async () => { setNow('2026-12-06T02:00:00Z'); window.__pass = []; await Sync.run(); return window.__pass[0].rows.map(x => [x.child, x.day, x.page, x.line_from, x.line_to]); })()")
-        ok('الأحد: الكبير الأول 563، الثاني ما زال 562، والأصغر يكمل 591 من السطر 7', r == [['c1', '2026-12-06', 563, 1, 15], ['c2', '2026-12-06', 562, 1, 15], ['c3', '2026-12-06', 591, 7, 12]], r)
+        ok('الأحد: الكبير الأول 563، الثاني ما زال 562، والأصغر يكمل 591 (ما بقي 5 أسطر آيات: 9 ثم 12–15)', r == [['c1', '2026-12-06', 563, 1, 15], ['c2', '2026-12-06', 562, 3, 15], ['c3', '2026-12-06', 591, 9, 15]], r)
 
         # ---- الخميس والجمعة بلا مقطع
         r = await pg.evaluate("(async () => { setNow('2026-12-10T02:00:00Z'); const thu = dailyPassage('c1'); setNow('2026-12-11T02:00:00Z'); const fri = dailyPassage('c3'); window.__pass = []; await Sync.run(); return { thu, fri, sent: window.__pass.length }; })()")

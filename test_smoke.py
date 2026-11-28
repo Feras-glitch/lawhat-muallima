@@ -377,10 +377,10 @@ async def asserts():
         # (5) الثالث: زيادة الأسطر إلى 6
         await page.evaluate("Store.settings.active=null; Store.saveSettings(); for (let p=595;p<=604;p++) Store.add({type:'layer',child:'c3',page:p,layer:'far',color:'green'}); Store.settings.timeOffset = Date.UTC(2026,10,14,8-8,35) - Date.now(); Store.saveSettings(); const s=PLAN.find(x=>x.kind==='young_new'); startSession(s); UI.rerender();")
         await page.locator('.steps li').nth(1).locator('.body .row').first.click()
-        await page.fill('input[type=number][max="15"]', '6'); await page.dispatch_event('input[type=number][max="15"]', 'change')
+        await page.fill('input.n-lines', '6'); await page.dispatch_event('input.n-lines', 'change')
         await page.click('text=تم الحفظ'); await page.wait_for_timeout(200)
         np = await page.evaluate("Store.events.filter(e=>e.type==='new_page'&&e.child==='c3').slice(-1)[0]")
-        assert np['linesFrom'] == 1 and np['linesTo'] == 6, np
+        assert np['linesFrom'] == 3 and np['linesTo'] == 8, np  # 0.17.1: ست أسطر آيات من ص 591 (السطران 1–2 اسم الطارق وبسملتها)
         await page.evaluate("Store.settings.active=null; Store.saveSettings();")
         # (1) لا نص [object في الواجهة
         await page.evaluate("Store.add({type:'outcome',child:'c1',page:570,step:'far',result:'yellow',prompts:1}); App.view='now'; UI.rerender();")

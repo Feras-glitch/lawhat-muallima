@@ -123,20 +123,20 @@ async def main():
           const before = deriveChild('c3').nextLines;
           Store.add({ type: 'decision', child: 'c3', kind: 'daily', lines: 8, text: 'سور يحفظها' });
           const d1 = deriveChild('c3'); const a = [d1.dailyLines, d1.nextLines];
-          Store.add({ type: 'new_page', child: 'c3', page: 591, linesFrom: 1, linesTo: 8 });
+          Store.add({ type: 'new_page', child: 'c3', page: 591, linesFrom: 3, linesTo: 12 });
           const b = deriveChild('c3').nextLines;
-          Store.add({ type: 'new_page', child: 'c3', page: 591, linesFrom: 9, linesTo: 15 });
+          Store.add({ type: 'new_page', child: 'c3', page: 591, linesFrom: 13, linesTo: 15 });
           const d3 = deriveChild('c3'); const c = [d3.nextNew, d3.nextLines];
           Store.add({ type: 'decision', child: 'c3', kind: 'daily', lines: 5 });
           const e = deriveChild('c3').nextLines;
           App.view = 'children'; App.sub.child = 'c3'; UI.rerender();
           return { bad, pageChild, before, a, b, c, e, c1: deriveChild('c1').nextLines };
         })()""")
-        ok('مقدار الحفظ اليومي للصغير: يثبّته قرار آية (4–15) ويبقى حتى تغيّره، ولا يتجاوز آخر الصفحة، ولا يمس الكبيرين', r == {'bad': [True, True, True], 'pageChild': True, 'before': [1, 4], 'a': [8, [1, 8]], 'b': [9, 15], 'c': [592, [1, 8]], 'e': [1, 5], 'c1': [1, 15]}, r)
+        ok('مقدار الحفظ اليومي للصغير: يثبّته قرار آية (4–15) ويبقى حتى تغيّره، ولا يتجاوز آخر الصفحة، ولا يمس الكبيرين', r == {'bad': [True, True, True], 'pageChild': True, 'before': [3, 6], 'a': [8, [3, 12]], 'b': [13, 15], 'c': [592, [1, 10]], 'e': [1, 7], 'c1': [3, 15]}, r)  # 0.17.1: أسطر الآيات وحدها (591: 3–9 و12–15؛ 592: اسم الغاشية وبسملتها في السطرين 5–6)
         await pg.evaluate("Store.reset()"); await pg.wait_for_timeout(150); await pg.evaluate("App.view = 'now'; UI.rerender()")
         r = await pg.evaluate("(() => { const o1 = newOrder('c1'), o3 = newOrder('c3'); const d1 = deriveChild('c1'), d3 = deriveChild('c3'); return { c1: [d1.nextNew, d1.nextLines, o1[o1.indexOf(581) + 1], o1[o1.indexOf(604) + 1], o1[o1.indexOf(561) + 1]], c2: deriveChild('c2').nextNew, c3: [d3.nextNew, d3.nextLines, o3[o3.indexOf(604) + 1], o3[o3.indexOf(590) + 1], o3[o3.indexOf(581) + 1]], uniq: new Set(o1).size === o1.length && new Set(o3).size === o3.length, far: d1.far.length + d3.far.length }; })()")
-        ok('بعد مسح السجلات يعود المقدار 4 والترتيب من أوله: الكبيران 562 والصغير 591', r['c1'][0] == 562 and r['c3'][:2] == [591, [1, 4]], r)
-        ok('ترتيب الحفظ من الصفر (إعادة): الكبيران من الملك (562) ثم عمّ ثم 28 ثم 27؛ الصغير من ص591 إلى 604 ثم 582–590 ثم تبارك ثم 28', r == {'c1': [562, [1, 15], 582, 542, 522], 'c2': 562, 'c3': [591, [1, 4], 582, 562, 542], 'uniq': True, 'far': 0}, r)
+        ok('بعد مسح السجلات يعود المقدار 4 والترتيب من أوله: الكبيران 562 والصغير 591', r['c1'][0] == 562 and r['c3'][:2] == [591, [3, 6]], r)
+        ok('ترتيب الحفظ من الصفر (إعادة): الكبيران من الملك (562) ثم عمّ ثم 28 ثم 27؛ الصغير من ص591 إلى 604 ثم 582–590 ثم تبارك ثم 28', r == {'c1': [562, [3, 15], 582, 542, 522], 'c2': 562, 'c3': [591, [3, 6], 582, 562, 542], 'uniq': True, 'far': 0}, r)
         await pg.fill('.pinfield input', '1111'); await pg.click('.pinfield button')
         ok('لا يُقبل رمز أولي رمزاً جديداً', await pg.evaluate("Store.settings.pins.aya") == '1111')
         await pg.fill('.pinfield input', '4827'); await pg.click('.pinfield button'); await pg.wait_for_timeout(100)

@@ -164,7 +164,7 @@ button.opennow{border-color:var(--brand)}
 <body>
 <div id="app"></div>
 <script>
-const BUILD = {"version": "0.17.0", "commit": "2bfd35b+تعديلات", "src": "b5096c7172", "built": "2026-11-29"};
+const BUILD = {"version": "0.17.1", "commit": "e229019+تعديلات", "src": "820d0325b8", "built": "2026-11-29"};
 /* ===== البيانات الثابتة: الأطفال، المصحف، الخطة ===== */
 /* الأطفال بمعرّفات لا تحمل أسماء: الأسماء ليست في الكود المنشور؛ تُدخل من الإعدادات وتُحفظ سجلاً على الخادم العائلي.
    c3 يحفظ بالأسطر (مقطع 4 أسطر)؛ c1 وc2 بالصفحة ويسيران معاً في الجلسات المشتركة */
@@ -221,6 +221,32 @@ function ayahRangeOnPage(p, s) {
   let to = SURAH_AYAT[s - 1];
   if (p < 604) { const [s1, a1] = pageFirst(p + 1); if (s1 === s) to = a1 - 1; }
   return [from, to];
+}
+/* أسطر الصفحة المطبوعة التي ليست آيات: اسم السورة والبسملة (مصحف المدينة 1421: 15 سطراً، والصفحتان 1 و2 ثمانية أسطر).
+   المصدر: qpc-v2-15-lines.db (مجمع الملك فهد، الإصدار الثاني) في مستودع رفيق القرآن. 18 صفحة تنتهي باسم السورة التالية وتبدأ التي بعدها بالبسملة.
+   0.17.1 (قرار ولي الأمر): المقدار يُعدّ بأسطر الآيات وحدها. السجلات تبقى بأرقام الأسطر المطبوعة كما في المصحف الورقي */
+const PAGE_HEADERS = '1:1;2:1,2;50:1,2;76:15;77:1;106:6,7;128:1,2;151:1,2;177:1,2;187:1;207:15;208:1;221:7,8;235:9,10;249:1,2;255:3,4;262:1,2;267:7,8;282:1,2;293:10,11;305:1,2;312:5,6;322:1,2;331:15;332:1;341:15;342:1;349:15;350:1;359:11,12;366:15;367:1;376:15;377:1;385:8,9;396:8,9;404:10,11;411:1,2;414:15;415:1;417:15;418:1;428:1,2;434:8,9;440:4,5;445:15;446:1;452:15;453:1;458:4,5;467:3,4;477:1,2;483:1,2;489:5,6;496:1,2;498:15;499:1;502:7,8;506:15;507:1;511:1,2;515:7,8;518:1,2;520:12,13;523:8,9;525:15;526:1;528:10,11;531:5,6;534:7,8;537:11,12;542:1,2;545:7,8;548:15;549:1;551:7,8;553:1,2;554:7,8;555:15;556:1;557:15;558:1;560:1,2;562:1,2;564:6,7;566:10,11;568:9,10;570:5,6;572:1,2;574:1,2;575:8,9;577:6,7;578:10,11;580:7,8;582:1,2;583:8,9;584:15;585:1;586:2,3;587:1,2,12,13;589:3,4;590:2,3;591:1,2,10,11;592:5,6;593:3,4;594:6,7;595:2,3,11,12;596:6,7,13,14;597:3,4,9,10;598:4,5,9,10;599:6,7,12,13;600:4,5,11,12;601:1,2,5,6,11,12;602:1,2,6,7,12,13;603:1,2,6,7,11,12;604:1,2,5,6,10,11';
+const HEADER_LINES = {};
+for (const part of PAGE_HEADERS.split(';')) { const [p, ls] = part.split(':'); HEADER_LINES[Number(p)] = ls.split(',').map(Number); }
+function pageLineCount(p) { return p === 1 || p === 2 ? 8 : 15; }
+const AYAH_LINES_CACHE = {};
+/* أرقام الأسطر المطبوعة التي فيها آيات */
+function ayahLines(p) {
+  if (AYAH_LINES_CACHE[p]) return AYAH_LINES_CACHE[p];
+  const h = HEADER_LINES[p] || [], out = [];
+  for (let l = 1; l <= pageLineCount(p); l++) if (!h.includes(l)) out.push(l);
+  return (AYAH_LINES_CACHE[p] = out);
+}
+function firstAyahLine(p) { return ayahLines(p)[0]; }
+function lastAyahLine(p) { const a = ayahLines(p); return a[a.length - 1]; }
+/* عدد أسطر الآيات بين سطرين مطبوعين (شاملين) */
+function ayahLineCount(p, from, to) { return ayahLines(p).filter(l => l >= from && l <= to).length; }
+/* أول n من أسطر الآيات بعد السطر المطبوع done، بالأسطر المطبوعة [من، إلى]؛ null إن لم يبق من الصفحة شيء */
+function nextAyahSpan(p, done, n) {
+  const rest = ayahLines(p).filter(l => l > done);
+  if (!rest.length) return null;
+  const k = rest.slice(0, Math.max(1, n));
+  return [k[0], k[k.length - 1]];
 }
 /* صفحة آية معينة (بحث ثنائي) */
 function pageOfAyah(s, a) {
@@ -922,7 +948,7 @@ function deriveChild(childId) {
       pg.memSeq = ++memSeq; pg.memDay = e.day;
       pg.linesDone = Math.max(pg.linesDone, e.linesTo || 15);
       pg.lastReview = e.day;
-      if (pg.linesDone >= 15) { pg.layer = 'near'; lastNewPage = e.page; }
+      if (pg.linesDone >= lastAyahLine(e.page)) { pg.layer = 'near'; lastNewPage = e.page; }
       else { pg.layer = 'new'; lastNewPage = e.page; }
       currentJuz = juzOfPage(e.page);
     }
@@ -952,8 +978,9 @@ function deriveChild(childId) {
   let nextNew = null, nextLines = null;
   for (const p of order) {
     const pg = pages[p];
-    if (pg.layer === 'none') { nextNew = p; nextLines = [1, isLines(childId) ? dailyLines : (reduced ? 8 : 15)]; break; }
-    if (pg.layer === 'new' && pg.linesDone < 15) { nextNew = p; nextLines = [pg.linesDone + 1, isLines(childId) ? Math.min(15, pg.linesDone + dailyLines) : 15]; break; }
+    /* 0.17.1: المقدار بأسطر الآيات وحدها؛ اسم السورة والبسملة لا يُعدّان. المدى بالأسطر المطبوعة وقد يضمهما في وسطه */
+    if (pg.layer === 'none') { nextNew = p; nextLines = nextAyahSpan(p, 0, isLines(childId) ? dailyLines : (reduced ? 8 : 99)); break; }
+    if (pg.layer === 'new' && pg.linesDone < lastAyahLine(p)) { nextNew = p; nextLines = nextAyahSpan(p, pg.linesDone, isLines(childId) ? dailyLines : 99); break; }
   }
   // حصة البعيد
   /* الحصة: المحفوظ ÷ 8 جلسات بعيد (حد أدنى 7 للكبيرين و3 للصغير)، ولا تتجاوز سقف آية (0.15).
@@ -2020,7 +2047,7 @@ function OutcomeCtl(c, page, step, extra, onRecord, compact) {
   return box;
 }
 const OC_OPEN = new Set();
-function pagesText(st, page, lines) { return st && isLines(st.id) && lines ? `${pageLabel(page)} · الأسطر ${lines[0]}–${lines[1]}` : pageLabel(page); }
+function pagesText(st, page, lines) { if (!(st && isLines(st.id) && lines)) return pageLabel(page); const n = ayahLineCount(page, lines[0], lines[1]); return `${pageLabel(page)} · الأسطر ${lines[0]}–${lines[1]}${n !== lines[1] - lines[0] + 1 ? ` (${n} أسطر آيات)` : ''}`; }
 
 /* مرشد الإعداد الأول (0.16): الخطوات بالترتيب في بطاقة واحدة. 0.16.10: بلا خطوة الجرد، وتختفي حين تكتمل الأوليان */
 function SetupCard() {
@@ -2435,9 +2462,13 @@ function MemorizeBox(c, a, st) {
   const daysSoFar = isLines(c) ? 99 : new Set(Store.events.filter(e => e.type === 'new_page' && e.child === c).map(e => e.day)).size;
   if (a['half_' + c] == null) a['half_' + c] = daysSoFar < 10;
   const half = el('input', { type: 'checkbox', onchange: e => { a['half_' + c] = e.target.checked; saveActive(); } }); half.checked = !!a['half_' + c];
-  const linesIn = el('input', { type: 'number', min: d.nextLines[0] + 3, max: 15, value: a['lines_' + c] || d.nextLines[1], style: 'width:70px', onchange: e => { a['lines_' + c] = Number(e.target.value); saveActive(); } });
-  box.append(el('div', { class: 'row between' }, el('span', null, `الجديد: ${pagesText(d, d.nextNew, isLines(c) ? [d.nextLines[0], Number(linesIn.value)] : d.nextLines)}`), timerEl));
-  if (isLines(c)) box.append(el('div', { class: 'row small' }, 'إلى السطر ', linesIn, el('span', { class: 'muted' }, ` (المقدار اليومي ${d.dailyLines} أسطر، و4 على الأقل؛ تثبّته آية من صفحة الطفل ← «مقدار الحفظ اليومي»)`)));
+  /* 0.17.1: عدد أسطر الآيات اليوم (اسم السورة والبسملة لا يُعدّان)، 4 على الأقل ما بقي في الصفحة 4 */
+  const left = ayahLineCount(d.nextNew, d.nextLines[0], 15), minN = Math.min(4, left);
+  const clampN = v => Math.min(left, Math.max(minN, Number.isInteger(v) ? v : ayahLineCount(d.nextNew, d.nextLines[0], d.nextLines[1])));
+  const nIn = el('input', { type: 'number', class: 'n-lines', min: minN, max: left, value: clampN(a['n_' + c]), style: 'width:70px', onchange: e => { a['n_' + c] = clampN(Number(e.target.value)); saveActive(); UI.rerender(true); } });
+  const span = () => nextAyahSpan(d.nextNew, d.nextLines[0] - 1, clampN(Number(nIn.value)));
+  box.append(el('div', { class: 'row between' }, el('span', null, `الجديد: ${pagesText(d, d.nextNew, isLines(c) ? span() : d.nextLines)}`), timerEl));
+  if (isLines(c)) box.append(el('div', { class: 'row small' }, 'أسطر اليوم ', nIn, el('span', { class: 'muted' }, ` (أسطر آيات فقط، بلا اسم السورة والبسملة. المقدار اليومي ${d.dailyLines}، و4 على الأقل؛ تثبّته آية من صفحة الطفل ← «مقدار الحفظ اليومي»)`)));
   if (!isLines(c) && daysSoFar < 10) box.append(el('div', { class: 'muted' }, `أيام المعايرة: ${daysSoFar + 1} من 10 — نصف صفحة افتراضياً.`));
   if (d.paused && !a['override_' + c]) {
     box.append(el('div', { class: 'alert red' }, 'قرار آية: الجديد متوقف لهذا الطفل. تُسمَّع المراجعة فقط.'), App.can('canDecide') ? el('button', { class: 'ghost', onclick: () => UI.prompt('سبب تجاوز قرار التوقف اليوم', 'السبب (يُوثَّق)', why => { if (!why) return; Store.add({ type: 'decision', child: c, kind: 'override', text: why }); a['override_' + c] = true; saveActive(); UI.rerender(true); }) }, 'تجاوز اليوم بسبب مسجّل') : null);
@@ -2450,8 +2481,8 @@ function MemorizeBox(c, a, st) {
     el('button', { class: 'primary', onclick: () => {
       const mins = a[tKey] ? Math.round((Date.now() - a[tKey]) / 60000) : null;
       let lines = d.nextLines.slice();
-      if (!isLines(c) && !partial && (half.checked || d.reduced)) lines = [1, 8];
-      if (isLines(c)) { const to = Math.min(15, Math.max(d.nextLines[0] + 3, Number(linesIn.value) || d.nextLines[1])); lines = [d.nextLines[0], to]; }
+      if (!isLines(c) && !partial && (half.checked || d.reduced)) lines = nextAyahSpan(d.nextNew, 0, 8);
+      if (isLines(c)) { lines = span(); a['n_' + c] = null; }
       Store.add({ type: 'new_page', child: c, page: d.nextNew, linesFrom: lines[0], linesTo: lines[1], minutes: mins });
       a[tKey] = null; if (!a.steps.includes(st.id)) a.steps.push(st.id); saveActive(); UI.savedToast('سُجّل الحفظ الجديد وحُفظ'); UI.rerender(true);
     } }, partial ? 'تم إكمال الصفحة' : 'تم الحفظ'),
@@ -2803,7 +2834,7 @@ function dailyModal(c) {
   const d = deriveChild(c);
   const n = el('input', { type: 'number', min: 4, max: 15, value: d.dailyLines, style: 'width:90px' });
   const t = el('textarea', { placeholder: 'السبب بإيجاز (مثلاً: سور يحفظها من قبل)' });
-  const body = el('div', null, el('p', { class: 'muted small' }, `${CHILDREN[c].name} · المقدار الآن ${d.dailyLines} أسطر في اليوم. الصفحة 15 سطراً، والمقدار لا يتجاوز آخر الصفحة.`),
+  const body = el('div', null, el('p', { class: 'muted small' }, `${CHILDREN[c].name} · المقدار الآن ${d.dailyLines} أسطر في اليوم. تُعدّ أسطر الآيات وحدها: اسم السورة والبسملة لا يُحسبان، والمقدار لا يتجاوز آخر الصفحة.`),
     el('div', { class: 'row' }, label('أسطر الحفظ الجديد يومياً (4–15)'), n), t);
   const bg = UI.modal('مقدار الحفظ اليومي', body, [el('button', { class: 'primary', onclick: () => {
     const v = Number(n.value);
@@ -2897,7 +2928,7 @@ function eventText(e) {
     case 'outcome': return ['', stepN[e.step] || e.step, e.lines ? ` (الأسطر ${e.lines[0]}–${e.lines[1]})` : '', ': ', resultPill(e.result), e.prompts ? ` · تلقين ${e.prompts}` : '', e.tajweed === 'issue' ? ' · تجويد ⚠' : '', e.meaning === 'ok' ? ' · المعنى ✓' : e.meaning === 'support' ? ' · المعنى يحتاج دعماً' : ''];
     case 'error': { const t = ERROR_TYPES.find(x => x.id === e.etype); return `خطأ ${t ? t.name : e.etype}${e.surah ? ' · ' + SURAH_NAMES[e.surah - 1] + (e.ayah ? ' ' + e.ayah : '') : ''}${e.target ? ' ← ' + SURAH_NAMES[e.target.surah - 1] + ' ' + (e.target.ayah || '') : ''}${e.note ? ' · ' + e.note : ''}`; }
     case 'color': return ['لون: ', resultPill(e.color === 'green' ? 'clean' : e.color)];
-    case 'new_page': return `حفظ جديد${e.linesFrom && e.linesTo < 15 ? ` (الأسطر ${e.linesFrom}–${e.linesTo})` : ''}${e.minutes ? ` · ${e.minutes} د` : ''}`;
+    case 'new_page': return `حفظ جديد${e.linesFrom && e.page && (e.linesFrom > firstAyahLine(e.page) || e.linesTo < lastAyahLine(e.page)) ? ` (الأسطر ${e.linesFrom}–${e.linesTo})` : ''}${e.minutes ? ` · ${e.minutes} د` : ''}`;
     case 'layer': return `جرد: ${({ far: 'بعيد', near: 'قريب', none: 'غير محفوظ' })[e.layer]}${e.color ? ' ' + e.color : ''}`;
     case 'yellow_pass': return `آية سالمة ${SURAH_NAMES[e.surah - 1]} ${e.ayah}`;
     case 'session_done': return `جلسة: ${SESSION_KINDS[e.kind] ? SESSION_KINDS[e.kind].name : e.kind} · ${{ complete: 'اكتملت', partial: 'بقي جزء', stopped: 'توقفت' }[e.status] || 'اكتملت'}${e.proxyFor ? ' · نيابةً عن ' + ROLES[e.proxyFor].name : ''}${e.reason ? ' (' + e.reason + ')' : ''}${e.note ? ' · ' + e.note : ''}`;
