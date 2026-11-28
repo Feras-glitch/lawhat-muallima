@@ -196,9 +196,13 @@ async def main():
     async def chooser_closed(p):
         return await p.ev("({ ok: typeof Store !== 'undefined' && Array.isArray(Store.raw) && document.querySelector('main') !== null, errors: UI.errors.length })")
     r = await session(chooser_closed)
-    for _ in range(10):  # إن اختفت العملية على المحاكي (موت خدمات Google) يُعاد فتح التطبيق؛ يُنتظر اكتمال تحميله
+    for _ in range(30):  # إن اختفت العملية على المحاكي (موت خدمات Google) يُعاد فتح التطبيق؛ يُنتظر اكتمال تحميله
         if r['ok']:
             break
+        # نافذة ملفات النظام قد تحتاج رجوعاً ثانياً (الأول يغلق درجها الجانبي) فتبقى فوق التطبيق
+        acts = sh('shell', 'dumpsys', 'activity', 'activities', check=False)
+        if any('ResumedActivity' in l and 'documentsui' in l.lower() for l in acts.splitlines()):
+            sh('shell', 'input', 'keyevent', 'KEYCODE_BACK')
         time.sleep(1.5); r = await session(chooser_closed)
     ok('إغلاق نافذة الملفات دون اختيار يعيد التطبيق سليماً', r['ok'] and r['errors'] == 0, r)
 
