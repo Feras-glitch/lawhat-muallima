@@ -197,7 +197,11 @@ const Sync = {
       if (!['aya', 'asst', 'parent'].includes(this.role())) return;
       const r = await fetch(`${c.url}/rest/v1/recordings?select=id,child,surah,from_ayah,to_ayah,kind,day,mime,bytes,chunks,status,recitation,note,judged_by,judged_at,created_at&order=created_at.desc&limit=60`, { headers: this.headers() });
       if (!r.ok) { this.recError = r.status; return; }
-      const rows = await r.json();
+      let rows = await r.json();
+      /* 0.24: «أشرح بصوتي» في الأسبوعين الأخيرين يُقرأ وحده، فلا يخرج من القائمة بكثرة التسجيلات الأخرى */
+      const since = new Date(Date.now() - 15 * 864e5).toISOString();
+      const rx = await fetch(`${c.url}/rest/v1/recordings?select=id,child,surah,from_ayah,to_ayah,kind,day,mime,bytes,chunks,status,recitation,note,judged_by,judged_at,created_at&kind=eq.explain&created_at=gte.${since}&order=created_at.desc&limit=200`, { headers: this.headers() });
+      if (rx.ok && Array.isArray(rows)) { const more = await rx.json(); if (Array.isArray(more)) rows = rows.concat(more.filter(m => !rows.some(x => x.id === m.id))); }
       if (this.sid() !== c.id || !Array.isArray(rows)) return;
       const sig = x => x.map(y => y.id + y.status).join();
       const before = sig(this.recordings);
@@ -822,7 +826,7 @@ grant execute on function public.set_backup_key(text) to authenticated;
 grant execute on function public.backup_status() to authenticated;
 grant execute on function public.backup_events(text, bigint, text, int) to anon, authenticated;
 -- ===== 0.21: التفسير داخل اللوحة =====
--- نص التفسير في التطبيق مشفّراً (src/tafsir-data.js). مفتاحه هنا، لا يقرؤه إلا آية والمساعدة وولي الأمر.
+-- نص التفسير في التطبيق مشفّراً (src/tafsir-data.js). مفتاحه هنا: تقرؤه آية والمساعدة وولي الأمر، ومن 0.23 أجهزة الأطفال برمز الجهاز عبر basair_state.
 -- المفتاح يضعه المطوّر بالقيمة التي شُفّر بها النص؛ عند الانتقال إلى خادم جديد يُنسخ سطره من الخادم القديم
 create table if not exists public.tafsir_key (
   id int primary key default 1 check (id = 1),
@@ -1044,5 +1048,77 @@ revoke all on function public.basair_audio_get(text,uuid,int) from public;
 revoke all on function public.judge_recording(uuid,text,text,text) from public, anon;
 grant execute on function public.basair_review_set(int,text,text,text), public.basair_audio_begin(int,int,int,text,int,int), public.basair_audio_chunk(uuid,int,text), public.basair_audio_delete(uuid), public.judge_recording(uuid,text,text,text) to authenticated;
 grant execute on function public.basair_log_put(text,jsonb), public.basair_state(text), public.basair_audio_get(text,uuid,int) to anon, authenticated;
+-- ===== 0.24: إصلاحات المراجعة المستقلة لبصائر (29 نوفمبر 2026) =====
+-- مفتاح سجل بصائر لكل طفل: الكبيران يبدآن من المقطع نفسه، فمعرّف السطر يتكرر بينهما
+do $$ begin
+  if exists (select 1 from pg_constraint where conname = 'basair_log_pkey' and conrelid = 'public.basair_log'::regclass and array_length(conkey, 1) = 1) then
+    alter table public.basair_log drop constraint basair_log_pkey;
+    alter table public.basair_log add primary key (child, id);
+  end if;
+end $$;
+-- السجل: يوم معقول، وآيات داخل السورة (الملك إلى الناس)، وسقف يومي وكلي لكل طفل
+create or replace function public.basair_log_put(p_code text, p_rows jsonb) returns int
+language plpgsql security definer set search_path = '' as $fn$
+declare c text; r jsonb; n int := 0; d date; s int; a int; b int;
+  counts int[] := array[30,52,52,44,28,28,20,56,40,31,50,40,46,42,29,19,36,25,22,17,19,26,30,20,15,21,11,8,8,19,5,8,8,11,11,8,3,9,5,4,7,3,6,3,5,4,5,6];
+begin
+  c := public.device_child(p_code);
+  if c is null then raise exception 'bad code' using errcode = '28000'; end if;
+  if jsonb_typeof(p_rows) <> 'array' or jsonb_array_length(p_rows) > 50 then raise exception 'bad rows' using errcode = '22023'; end if;
+  if (select count(*) from public.basair_log x where x.child = c and x.created_at > now() - interval '1 day') + jsonb_array_length(p_rows) > 200 then
+    raise exception 'daily limit' using errcode = '53400'; end if;
+  for r in select * from jsonb_array_elements(p_rows) loop
+    d := (r->>'day')::date; s := (r->>'surah')::int; a := (r->>'from')::int; b := (r->>'to')::int;
+    if d is null or d < current_date - 14 or d > current_date + 1 then raise exception 'bad day' using errcode = '22023'; end if;
+    if s is null or s < 67 or s > 114 or a is null or b is null or a < 1 or b < a or b > counts[s - 66] then raise exception 'bad ayah' using errcode = '22023'; end if;
+    insert into public.basair_log (id, child, day, surah, from_ayah, to_ayah, track, kind, correct, total)
+      values (r->>'id', c, d, s, a, b, r->>'track', r->>'kind', coalesce((r->>'correct')::int,0), coalesce((r->>'total')::int,0))
+      on conflict (child, id) do nothing;
+    n := n + 1;
+  end loop;
+  delete from public.basair_log where created_at < now() - interval '180 days';
+  return n;
+end $fn$;
+revoke all on function public.basair_log_put(text,jsonb) from public;
+grant execute on function public.basair_log_put(text,jsonb) to anon, authenticated;
+-- التسجيلات: ما ينتظر ولي الأمر يُعدّ في حد الثلاثين، و«أشرح بصوتي» لا يتجاوز 2 ميغابايت، ولكل طفل 60 ميغابايت من الـ150
+create or replace function public.recording_begin(p_code text, p_client_id text, p_surah int, p_from int, p_to int, p_kind text, p_day date,
+                                       p_mime text, p_bytes int, p_chunks int)
+returns table (id uuid, status text, have int[])
+language plpgsql security definer set search_path = '' as $fn$
+declare c text; r public.recordings%rowtype;
+begin
+  c := public.device_child(p_code);
+  if c is null then raise exception 'bad code' using errcode = '28000'; end if;
+  perform public.recordings_cleanup();
+  select * into r from public.recordings x where x.child = c and x.client_id = p_client_id;
+  if not found then
+    if (select count(*) from public.recordings x where x.child = c and x.created_at > now() - interval '1 day') >= 10 then
+      raise exception 'daily limit' using errcode = '53400'; end if;
+    if (select count(*) from public.recordings x where x.child = c and x.status in ('uploading','awaiting','pending')) >= 30 then
+      raise exception 'pending limit' using errcode = '53400'; end if;
+    if p_bytes is null or p_chunks is null or p_chunks <> ceil(p_bytes / 524288.0)::int then
+      raise exception 'bad size' using errcode = '22023'; end if;
+    if p_kind = 'explain' and p_bytes > 2097152 then raise exception 'bad size' using errcode = '22023'; end if;
+    if (select coalesce(sum(x.bytes), 0) from public.recordings x where x.status in ('uploading','awaiting','pending')) + p_bytes > 157286400 then
+      raise exception 'storage limit' using errcode = '53400'; end if;
+    if (select coalesce(sum(x.bytes), 0) from public.recordings x where x.child = c and x.status in ('uploading','awaiting','pending')) + p_bytes > 62914560 then
+      raise exception 'storage limit' using errcode = '53400'; end if;
+    insert into public.recordings (child, client_id, surah, from_ayah, to_ayah, kind, day, mime, bytes, chunks)
+      values (c, p_client_id, p_surah, p_from, p_to, p_kind, p_day, p_mime, p_bytes, p_chunks) returning * into r;
+  end if;
+  return query select r.id, r.status, coalesce((select array_agg(k.idx order by k.idx) from public.recording_chunks k where k.recording_id = r.id), '{}');
+end $fn$;
+revoke all on function public.recording_begin(text,text,int,int,int,text,date,text,int,int) from public;
+grant execute on function public.recording_begin(text,text,int,int,int,text,date,text,int,int) to anon, authenticated;
+-- الصلاحيات: صلاحيات Supabase الافتراضية تمنح الزائر والحسابات حذف الجداول وتفريغها. تُسحب، وجداول بصائر للقراءة وحدها
+do $$ declare t text; begin
+  for t in select c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and c.relkind = 'r' loop
+    execute format('revoke truncate, trigger, references on public.%I from anon, authenticated', t);
+  end loop;
+end $$;
+revoke all on public.basair_review, public.basair_audio, public.basair_audio_chunks, public.basair_log from anon, authenticated;
+grant select on public.basair_review, public.basair_audio, public.basair_audio_chunks, public.basair_log to authenticated;
+alter default privileges in schema public revoke truncate, trigger, references on tables from anon, authenticated;
 -- ثم: Authentication > Users > أنشئ ثلاثة مستخدمين بالبريد وكلمة السر،
 -- ثم في Table Editor > profiles أضف صفاً لكل مستخدم: user_id (من صفحة المستخدم) و role: aya / asst / parent`;

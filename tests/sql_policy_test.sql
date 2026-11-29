@@ -304,9 +304,9 @@ begin
   st := public.basair_state(code);
   if st->>'child' <> 'c2' or st->>'key' is null or jsonb_array_length(st->'reviews') <> 1 or jsonb_array_length(st->'audio') <> 1 then raise exception 'FAIL: حالة الجهاز %', st; end if;
   if length(public.basair_audio_get(code, aid, 0)) = 0 then raise exception 'FAIL: الجهاز لم يقرأ الشرح'; end if;
-  perform public.basair_log_put(code, '[{"id":"bx-86-1-9-20261205-passed-1","day":"2026-12-05","surah":86,"from":1,"to":9,"track":"contemplator","kind":"passed","correct":4,"total":5}]'::jsonb);
-  perform public.basair_log_put(code, '[{"id":"bx-86-1-9-20261205-passed-1","day":"2026-12-05","surah":86,"from":1,"to":9,"track":"contemplator","kind":"passed","correct":4,"total":5}]'::jsonb);
-  begin perform public.basair_log_put(code, '[{"id":"bx-bad-000001","day":"2026-12-05","surah":86,"from":1,"to":9,"track":"explorer","kind":"passed","correct":6,"total":5}]'::jsonb); raise exception 'FAIL: صحيح أكثر من المجموع'; exception when check_violation then null; end;
+  perform public.basair_log_put(code, replace('[{"id":"bx-86-1-9-20261205-passed-1","day":"2026-12-05","surah":86,"from":1,"to":9,"track":"contemplator","kind":"passed","correct":4,"total":5}]', '2026-12-05', current_date::text)::jsonb);
+  perform public.basair_log_put(code, replace('[{"id":"bx-86-1-9-20261205-passed-1","day":"2026-12-05","surah":86,"from":1,"to":9,"track":"contemplator","kind":"passed","correct":4,"total":5}]', '2026-12-05', current_date::text)::jsonb);
+  begin perform public.basair_log_put(code, replace('[{"id":"bx-bad-000001","day":"2026-12-05","surah":86,"from":1,"to":9,"track":"explorer","kind":"passed","correct":6,"total":5}]', '2026-12-05', current_date::text)::jsonb); raise exception 'FAIL: صحيح أكثر من المجموع'; exception when check_violation then null; end;
   begin perform public.basair_state('AAAAAAAAAAAAAAAA'); raise exception 'FAIL: رمز خاطئ قرأ الحالة'; exception when sqlstate '28000' then null; end;
   perform public.t_deny('الجهاز لا يقرأ السجل', 'select count(*) from public.basair_log');
   perform public.t_deny('الجهاز لا يقرأ قطع الشرح مباشرة', 'select count(*) from public.basair_audio_chunks');
@@ -327,4 +327,45 @@ begin
   select count(*) into n from public.basair_review; if n <> 0 then raise exception 'FAIL: حساب بلا دور قرأ الاعتماد'; end if;
   reset role;
   raise notice 'PASS: بصائر (17 فحصاً)';
+end $$;
+
+-- ===== 0.24: إصلاحات المراجعة المستقلة =====
+delete from public.recordings where child = 'c1';
+do $$
+declare c1 text; c2 text; n int; small text := encode(decode(repeat('ab', 100), 'hex'), 'base64'); big int := 2097153;
+  row text := '[{"id":"bx-67-1-5-20261205-passed-1","day":"%s","surah":67,"from":1,"to":5,"track":"contemplator","kind":"passed","correct":4,"total":5}]';
+begin
+  perform set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000a3', true); set local role authenticated;
+  c1 := public.create_device_code('c1'); c2 := public.create_device_code('c2');
+  reset role;
+  perform set_config('request.jwt.claim.sub', '', true); set local role anon;
+  perform public.basair_log_put(c1, format(row, current_date)::jsonb);
+  perform public.basair_log_put(c2, format(row, current_date)::jsonb);
+  begin perform public.basair_log_put(c1, format(row, '9999-12-31')::jsonb); raise exception 'FAIL: يوم في المستقبل البعيد'; exception when sqlstate '22023' then null; end;
+  begin perform public.basair_log_put(c1, format(row, current_date - 30)::jsonb); raise exception 'FAIL: يوم قديم'; exception when sqlstate '22023' then null; end;
+  begin perform public.basair_log_put(c1, replace('[{"id":"bx-bad-ayah-0001","day":"2026-12-05","surah":114,"from":1,"to":200,"track":"explorer","kind":"listened"}]', '2026-12-05', current_date::text)::jsonb); raise exception 'FAIL: آية خارج السورة'; exception when sqlstate '22023' then null; end;
+  begin perform public.basair_log_put(c1, replace('[{"id":"bx-bad-surah-001","day":"2026-12-05","surah":2,"from":1,"to":5,"track":"explorer","kind":"listened"}]', '2026-12-05', current_date::text)::jsonb); raise exception 'FAIL: سورة خارج بصائر'; exception when sqlstate '22023' then null; end;
+  begin
+    for n in 1..5 loop
+      perform public.basair_log_put(c1, (select jsonb_agg(jsonb_build_object('id', 'bx-flood-' || n || '-' || g, 'day', current_date, 'surah', 67, 'from', 1, 'to', 5, 'track', 'contemplator', 'kind', 'failed', 'correct', 0, 'total', 5)) from generate_series(1, 50) g));
+    end loop;
+    raise exception 'FAIL: لا سقف يومي للسجل';
+  exception when sqlstate '53400' then null; end;
+  begin perform public.recording_begin(c1, 'bx-ex-big-000001', 67, 1, 5, 'explain', current_date, 'audio/webm', big, 5); raise exception 'FAIL: شرح فوق 2 ميغابايت'; exception when sqlstate '22023' then null; end;
+  begin
+    for n in 1..6 loop perform public.recording_begin(c1, 'sub_cap_c1_' || n, 67, 1, 5, 'memorization', current_date, 'audio/webm', 12582912, 24); end loop;
+    raise exception 'FAIL: طفل واحد تجاوز 60 ميغابايت';
+  exception when sqlstate '53400' then null; end;
+  reset role;
+  select count(*) into n from public.basair_log where id = 'bx-67-1-5-20261205-passed-1'; if n <> 2 then raise exception 'FAIL: سطر الكبيرين المتطابق لم يدخل لكليهما (%)', n; end if;
+  perform set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000a1', true); set local role authenticated;
+  begin execute 'truncate public.basair_log'; raise exception 'FAIL: آية فرّغت السجل'; exception when insufficient_privilege then null; end;
+  begin execute 'truncate public.events'; raise exception 'FAIL: حساب فرّغ السجلات'; exception when insufficient_privilege then null; end;
+  begin execute 'delete from public.basair_review'; raise exception 'FAIL: حذف مباشر من الاعتماد'; exception when insufficient_privilege then null; end;
+  reset role;
+  set local role anon;
+  begin execute 'truncate public.profiles'; raise exception 'FAIL: الزائر فرّغ الأدوار'; exception when insufficient_privilege then null; end;
+  reset role;
+  delete from public.recordings where client_id like 'sub_cap_%';
+  raise notice 'PASS: إصلاحات المراجعة (12 فحصاً)';
 end $$;

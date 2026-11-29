@@ -70,7 +70,7 @@ async def main():
         ok('أزرار الحكم الأربعة واستمعي وتحديث، ولا أزرار موافقة', r['btns'] == ['تحديث', 'استمعي', 'صحيحة من حفظه', 'من حفظه مع أخطاء', 'بمساعدة قليلة', 'تُعاد'], r['btns'])
         ok('آخر ما حدث: حكم المساعدة مع ملاحظتها', 'الملك 8–12 · من حفظه مع أخطاء · المساعدة · «انتبه للمدود»' in r['text'], r['text'][-160:])
         r = await pg.evaluate("window.__calls.filter(x => x[0] === 'list').map(x => x[1])")
-        ok('المزامنة تقرأ القائمة بلا صوت', len(r) == 1 and 'select=id,child,surah' in r[0] and 'data' not in r[0], r)
+        ok('المزامنة تقرأ القائمة بلا صوت (والشروح في طلب ثانٍ منذ 0.24)', len(r) == 2 and all('select=id,child,surah' in x and 'data' not in x for x in r) and 'kind=eq.explain' in r[1], r)
 
         # ---- الاستماع: قطعتان تُجمعان
         await pg.evaluate("[...document.querySelectorAll('#recordings-card button')].find(x => x.textContent === 'استمعي').click()")

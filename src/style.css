@@ -167,3 +167,5 @@ mark.tf-w{background:none;color:#c0392b;font-weight:700}
 .bx-review .q{font-family:'Amiri Quran','KFGQPC Uthmanic Script HAFS',serif;font-size:1.15em}
 .bx-q{border-top:1px solid var(--line);padding:8px 0}
 .bx-q summary{cursor:pointer}
+.bx-pic{display:flex;gap:8px;align-items:center;margin:4px 0}
+.bx-pic img{width:120px;height:120px;object-fit:cover;border-radius:10px;flex:none}

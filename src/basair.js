@@ -10,6 +10,7 @@ const BASAIR_KIND = { passed: 'اجتاز', failed: 'لم يجتز بعد', list
 const basairRange = (s, a, b) => `${SURAH_NAMES[s - 1]} ${a === b ? a : a + '–' + b}`;
 const basairDate = iso => { const d = new Date(iso); return isNaN(d) ? '' : `${d.getDate()}/${d.getMonth() + 1}`; };
 const basairOverlap = (x, a, b) => x[0] <= b && x[1] >= a;
+function halaqaWeekStart(d) { const x = new Date(d); x.setDate(x.getDate() - ((x.getDay() + 2) % 7)); return dayKey(x); } /* الجمعة */
 
 function basairReviewOf(sur) {
   const r = (Sync.basair.reviews || []).find(x => x.surah === sur.s);
@@ -58,7 +59,7 @@ function BasairSurahReview(sur) {
     const gl = b.glosses.filter(g => g.a === v.n), pic = b.pictures[v.n];
     card.append(el('div', { class: 'bx-v' }, el('p', { class: 'tf-v' }, el('span', { class: 'tf-n' }, String(v.n)), tafsirText(v.t)),
       gl.length ? el('ul', { class: 'small' }, gl.map(g => el('li', null, el('span', { class: 'q' }, g.text), ' ← ', g.m))) : null,
-      pic ? el('p', { class: 'small muted' }, `🖼 ${pics[pic] ? pics[pic].desc : pic}${b.visual[v.n] === 'free' ? '' : ' (بلا صورة: ' + (b.visual[v.n] || '—') + ')'}`) : null));
+      pic ? el('div', { class: 'bx-pic small muted' }, typeof BASAIR_THUMBS !== 'undefined' && BASAIR_THUMBS[pic] && b.picFiles && b.picFiles[pic] ? el('img', { src: BASAIR_THUMBS[pic], alt: pics[pic] ? pics[pic].desc : pic, width: 120, height: 120 }) : el('span', null, '🖼 لا صورة بعد؛ يسمع المستكشف هذه الآية بلا سؤال صورة. '), pics[pic] ? pics[pic].desc : pic) : null));
   }
   card.append(el('h3', null, 'أسئلة الحلقة'));
   for (const h of b.halaqa) card.append(el('div', { class: 'bx-q' }, el('b', null, `${BASAIR_TO[h.to] || h.to} · ${basairRange(sur.s, h.ayat[0], h.ayat[1])}: `), h.q,
@@ -78,7 +79,8 @@ function BasairSurahReview(sur) {
 
 /* ===== الحلقة: الأسبوع من السبت ===== */
 function BasairHalaqa(m) {
-  const from = weekStart(App.now()), log = (Sync.basair.log || []).filter(l => l.day >= from), wrap = el('div');
+  /* أسبوع الحلقة: من الجمعة التي تلي الحلقة السابقة إلى يوم الحلقة، فلا يسقط عمل الجمعة من الحساب */
+  const from = halaqaWeekStart(App.now()), log = (Sync.basair.log || []).filter(l => l.day >= from), wrap = el('div');
   const units = {};
   for (const c of CHILD_ORDER) {
     const own = log.filter(l => l.child === c), seen = new Map();
@@ -133,7 +135,7 @@ function BasairExplainItem(r) {
 /* ===== الشرح المسجَّل تحت تفسير المقطع (آية وحدها تسجّل؛ الجميع يسمع) ===== */
 const BasairRec = { rec: null, chunks: [], seg: null, blob: null, timer: 0, started: 0 };
 function BasairExplainBox(seg) {
-  const box = el('div', { class: 'bx-ex' });
+  const box = el('div', { class: 'bx-ex', 'data-ex': `${seg.s}:${seg.a}-${seg.b}` });
   if (!Sync.cfg() || !['aya', 'asst', 'parent'].includes(Sync.role())) return null;
   const have = (Sync.basair.audio || []).filter(a => a.surah === seg.s && a.from_ayah === seg.a && a.to_ayah === seg.b);
   const near = have.length ? [] : (Sync.basair.audio || []).filter(a => a.surah === seg.s && basairOverlap([a.from_ayah, a.to_ayah], seg.a, seg.b));
@@ -147,32 +149,44 @@ function BasairExplainBox(seg) {
   const busy = BasairRec.rec && BasairRec.seg && BasairRec.seg.s === seg.s && BasairRec.seg.a === seg.a && BasairRec.seg.b === seg.b;
   const draft = !busy && BasairRec.blob && BasairRec.seg && BasairRec.seg.s === seg.s && BasairRec.seg.a === seg.a && BasairRec.seg.b === seg.b;
   const recBtn = el('button', { class: busy ? 'primary small' : 'small' }, busy ? '■ أوقفي التسجيل' : have.length ? '● سجّلي من جديد' : '● سجّلي الشرح');
+  const other = BasairRec.rec && !busy;
+  if (other) recBtn.disabled = true;
   recBtn.onclick = () => (busy ? basairStopRec() : basairStartRec(seg));
   const file = el('input', { type: 'file', accept: 'audio/*', style: 'display:none' });
-  file.onchange = () => { const f = file.files && file.files[0]; if (!f) return; if (!/^audio\//.test(f.type)) { UI.toast('اختاري ملفاً صوتياً'); return; } BasairRec.seg = seg; BasairRec.blob = f; UI.rerender(); };
+  file.onchange = () => { const f = file.files && file.files[0]; if (!f) return; if (!/^audio\//.test(f.type)) { UI.toast('اختاري ملفاً صوتياً'); return; } BasairRec.seg = seg; BasairRec.blob = f; basairRefreshBoxes(); };
   box.append(el('div', { class: 'btns' }, recBtn, busy ? null : el('button', { class: 'ghost small', onclick: () => file.click() }, 'أو ملف صوتي'), file));
   if (draft) {
     const save = el('button', { class: 'primary small' }, have.length ? 'احفظي بدل القديم' : 'احفظي على الخادم');
     save.onclick = async () => { save.disabled = true; save.textContent = 'يُرفع…'; try { await Sync.basairRecord(seg, BasairRec.blob); BasairRec.blob = null; UI.toast('حُفظ الشرح؛ يصل أجهزة الأطفال في مزامنتها التالية'); UI.rerender(); } catch (e) { UI.toast(e.message); save.disabled = false; save.textContent = 'احفظي على الخادم'; } };
-    box.append(el('audio', { controls: true, src: URL.createObjectURL(BasairRec.blob), style: 'width:100%' }), el('div', { class: 'btns' }, save, el('button', { class: 'ghost small', onclick: () => { BasairRec.blob = null; UI.rerender(); } }, 'تجاهليه')));
+    box.append(el('audio', { controls: true, src: URL.createObjectURL(BasairRec.blob), style: 'width:100%' }), el('div', { class: 'btns' }, save, el('button', { class: 'ghost small', onclick: () => { BasairRec.blob = null; basairRefreshBoxes(); } }, 'تجاهليه')));
   }
   if (have.length) { const del = el('button', { class: 'ghost small' }, 'احذفي التسجيل'); del.onclick = () => UI.confirm('حذف شرح هذا المقطع؟ لن يسمعه الأطفال.', async () => { try { for (const a of have) await Sync.basairAudioDelete(a.id); UI.rerender(); } catch (e) { UI.toast(e.message); } }); box.append(del); }
   return box;
 }
 async function basairStartRec(seg) {
+  if (BasairRec.rec) { UI.toast('تسجيل آخر يعمل؛ أوقفيه أولاً'); return; }
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) { UI.toast('التسجيل لا يعمل في هذا المتصفح؛ اختاري ملفاً صوتياً'); return; }
   try {
     const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
     const rec = new MediaRecorder(stream, { audioBitsPerSecond: 48000 });
     Object.assign(BasairRec, { rec, chunks: [], seg, blob: null, started: Date.now() });
     rec.ondataavailable = e => { if (e.data && e.data.size) BasairRec.chunks.push(e.data); };
-    rec.onstop = () => { stream.getTracks().forEach(t => t.stop()); clearTimeout(BasairRec.timer); BasairRec.blob = new Blob(BasairRec.chunks, { type: rec.mimeType || 'audio/webm' }); BasairRec.rec = null; UI.rerender(); };
+    rec.onstop = () => { stream.getTracks().forEach(t => t.stop()); clearTimeout(BasairRec.timer); BasairRec.blob = new Blob(BasairRec.chunks, { type: rec.mimeType || 'audio/webm' }); BasairRec.rec = null; BasairRec.stream = null; basairRefreshBoxes(); };
+    BasairRec.stream = stream;
     rec.start(1000);
     BasairRec.timer = setTimeout(basairStopRec, 10 * 60 * 1000); /* عشر دقائق على الأكثر */
-    UI.rerender();
+    basairRefreshBoxes();
   } catch (e) { UI.toast('لم يُسمح بالميكروفون'); }
 }
-function basairStopRec() { if (BasairRec.rec && BasairRec.rec.state !== 'inactive') BasairRec.rec.stop(); }
+function basairStopRec() { if (BasairRec.rec && BasairRec.rec.state !== 'inactive') BasairRec.rec.stop(); else if (BasairRec.stream) { BasairRec.stream.getTracks().forEach(t => t.stop()); BasairRec.stream = null; BasairRec.rec = null; } }
+/* يعيد رسم صناديق الشرح في مكانها، فلا ينطوي قسم التفسير ولا يختفي زر الإيقاف */
+function basairRefreshBoxes() {
+  for (const old of document.querySelectorAll('.bx-ex[data-ex]')) {
+    const [s, r] = old.dataset.ex.split(':'), [a, b] = r.split('-').map(Number);
+    const fresh = BasairExplainBox({ s: +s, a, b });
+    if (fresh) old.replaceWith(fresh); else old.remove();
+  }
+}
 
 /* مدخل بصائر في «الآن» ولوحة ولي الأمر */
 function BasairEntry() {

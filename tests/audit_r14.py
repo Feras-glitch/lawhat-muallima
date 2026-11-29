@@ -3,7 +3,8 @@
 import asyncio, pathlib, os, json, threading, http.server, socketserver, functools, subprocess
 from playwright.async_api import async_playwright
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-BROWSER_OPTS = {'executable_path': '/usr/bin/google-chrome', 'args': ['--no-sandbox']} if os.path.exists('/usr/bin/google-chrome') and not os.environ.get('CI') else {'args': ['--no-sandbox']}
+FAKE_MIC = ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream']
+BROWSER_OPTS = {'executable_path': '/usr/bin/google-chrome', 'args': ['--no-sandbox'] + FAKE_MIC} if os.path.exists('/usr/bin/google-chrome') and not os.environ.get('CI') else {'args': ['--no-sandbox'] + FAKE_MIC}
 
 
 class Q(http.server.SimpleHTTPRequestHandler):
@@ -27,7 +28,7 @@ const data = counts.map((n, i) => ({ name: 'س' + (67 + i), maqsad: 'مقصد', 
   verses: Array.from({ length: n }, (_, k) => ({ n: k + 1, t: `{كلمة${k + 1}} معنى الآية ${k + 1} من ${67 + i}` })), fawaid: [] }));
 const surahs = cleanSurahs(data);
 const add = (n, halaqa, amal, hash) => { const s = surahs.find(x => x.s === n);
-  s.basair = { glosses: s.verses.map(v => ({ a: v.n, w: [1], m: 'كلمة' + v.n, text: 'لفظ' + v.n })), visual: { 1: 'free' }, pictures: { 1: 'night-star' }, halaqa, amal, hash }; };
+  s.basair = { glosses: s.verses.map(v => ({ a: v.n, w: [1], m: 'كلمة' + v.n, text: 'لفظ' + v.n })), visual: { 1: 'free' }, pictures: { 1: 'night-star' }, picFiles: n === 86 ? { 'night-star': 'abcdef0123456789' } : { 'night-star': null }, halaqa, amal, hash }; };
 add(67, [{ to: 'family', ayat: [1, 2], q: 'سؤال عائلي من الملك', a: 'جواب عائلي', limits: 'حد' }, { to: 'contemplator', ayat: [1, 3], q: 'سؤال المتدبر من الملك', a: 'جواب المتدبر', limits: '' }, { to: 'explorer', ayat: [20, 22], q: 'سؤال لا يظهر', a: 'x', limits: '' }],
   [{ ayat: [1, 2], faida: 'فائدة', t: 'عمل الملك' }], '1111111111111111');
 add(86, [{ to: 'explorer', ayat: [4, 4], q: 'سؤال المستكشف من الطارق', a: 'جواب المستكشف', limits: 'لا نصف الملك' }, { to: 'family', ayat: [1, 3], q: 'سؤال عائلي من الطارق', a: 'جواب', limits: '' }], [], '2222222222222222');
@@ -43,6 +44,7 @@ MOCK = """([role, key]) => { window.setNow = iso => { Store.settings.timeOffset 
     { id: 'bx-b', child: 'c1', day: '2026-12-06', surah: 67, from_ayah: 1, to_ayah: 3, track: 'contemplator', kind: 'passed', correct: 4, total: 5, created_at: '2026-12-06T10:00:00Z' },
     { id: 'bx-c', child: 'c1', day: '2026-12-08', surah: 67, from_ayah: 1, to_ayah: 3, track: 'contemplator', kind: 'review-passed', correct: 1, total: 1, created_at: '2026-12-08T10:00:00Z' },
     { id: 'bx-d', child: 'c3', day: '2026-12-07', surah: 86, from_ayah: 1, to_ayah: 4, track: 'explorer', kind: 'listened', correct: 0, total: 0, created_at: '2026-12-07T10:00:00Z' },
+    { id: 'bx-f', child: 'c2', day: '2026-12-04', surah: 67, from_ayah: 4, to_ayah: 6, track: 'contemplator', kind: 'passed', correct: 5, total: 5, created_at: '2026-12-04T10:00:00Z' },
     { id: 'bx-e', child: 'c2', day: '2026-11-20', surah: 67, from_ayah: 1, to_ayah: 3, track: 'contemplator', kind: 'passed', correct: 5, total: 5, created_at: '2026-11-20T10:00:00Z' }];
   window.__recs = [{ id: '00000000-0000-4000-8000-000000000001', child: 'c3', surah: 86, from_ayah: 1, to_ayah: 4, kind: 'explain', day: '2026-12-07', mime: 'audio/webm', bytes: 10, chunks: 1, status: 'pending', created_at: '2026-12-07T10:00:00Z' }];
   window.fetch = async (u, o) => { u = String(u);
@@ -89,7 +91,7 @@ async def main():
 
         pg = await fresh('aya')
         r = await pg.evaluate("({ has: Tafsir.has(), log: Sync.basair.log.length, rev: Sync.basair.reviews.length })")
-        ok('المزامنة تقرأ سجل بصائر والاعتماد', r == {'has': True, 'log': 5, 'rev': 0}, r)
+        ok('المزامنة تقرأ سجل بصائر والاعتماد', r == {'has': True, 'log': 6, 'rev': 0}, r)
         t = await shown(pg, {'tab': 'review'})
         ok('قائمة الاعتماد: السورتان بمحتواهما، ولم تُعتمدا', 'سورة س67' in t and 'سورة س86' in t and t.count('لم تُعتمد بعد') == 2, t[:300])
         t = await shown(pg, {'tab': 'review', 's': 86})
@@ -110,8 +112,9 @@ async def main():
         # ---- الحلقة يوم الخميس
         t = await shown(pg, {})
         ok('يوم الخميس تُفتح الحلقة أولاً', 'أسئلة الحلقة' in t, t[:200])
-        ok('ملخص كل طفل من سجل الأسبوع: الأحدث للمقطع، والمراجعات', 'الملك 1–3: اجتاز (4 من 5 من أول مرة)' in t and 'المراجعات: 1 ناجحة من 1' in t and 'الطارق 1–4: سمعه' in t and 'لم يصل من جهازه شيء' in t, t[:900])
-        ok('لا يظهر ما قبل السبت', 'لم يجتز' not in t, None)
+        ok('ملخص كل طفل من سجل الأسبوع: الأحدث للمقطع، والمراجعات', 'الملك 1–3: اجتاز (4 من 5 من أول مرة)' in t and 'المراجعات: 1 ناجحة من 1' in t and 'الطارق 1–4: سمعه' in t, t[:900])
+        ok('لا يظهر ما قبل أسبوع الحلقة', 'لم يجتز' not in t, None)
+        ok('عمل الجمعة يدخل حلقة الخميس التالي', 'الملك 4–6: اجتاز (5 من 5 من أول مرة)' in t, t[:900])
         qs = await pg.evaluate("[...document.querySelectorAll('details.bx-q > summary')].map(x => x.textContent)")
         ok('الأسئلة: العائلي من مقاطع الثلاثة، وكل مسار من مقاطع أطفاله', sorted(qs) == sorted(['سؤال عائلي · الملك 1–2: سؤال عائلي من الملك', 'سؤال المتدبّر · الملك 1–3: سؤال المتدبر من الملك', 'سؤال المستكشف · الطارق 4: سؤال المستكشف من الطارق', 'سؤال عائلي · الطارق 1–3: سؤال عائلي من الطارق']), qs)
         ok('عمل الأسبوع', 'الملك 1–2: عمل الملك' in t, None)
@@ -139,6 +142,38 @@ async def main():
         ok('بعد الحفظ: مسجَّل، ويُعرض «سجّلي من جديد» و«احذفي التسجيل»', 'مسجَّل' in r['after'] and 'سجّلي من جديد' in r['after'] and 'احذفي التسجيل' in r['after'], r['after'])
         r = await pg.evaluate("BasairExplainBox({ s: 86, a: 3, b: 5 }).innerText")
         ok('مقطع داخل مسجَّل أوسع: يُذكر أن الطفل يسمع أقرب تسجيل', 'أقرب تسجيل' in r, r)
+
+        # ---- الصورة في صفحة الاعتماد (المراجعة 7)
+        await pg.evaluate("window.BASAIR_THUMBS = { 'night-star': 'data:image/gif;base64,R0lGODlhAQABAAAAACw=' }")
+        await shown(pg, {'tab': 'review', 's': 86})
+        r = await pg.evaluate("(() => { const img = document.querySelector('.bx-pic img'); return img ? img.getAttribute('alt') : null; })()")
+        ok('صفحة الاعتماد تعرض الصورة نفسها', r == 'سماء ليلية فيها نجم', r)
+        await shown(pg, {'tab': 'review', 's': 67})
+        r = await pg.evaluate("document.querySelector('.bx-pic').textContent")
+        ok('صورة لم تُضف بعد: «لا صورة بعد»', 'لا صورة بعد' in r, r)
+
+        # ---- التسجيل داخل قسم التفسير الحقيقي (المراجعة 6)
+        r = await pg.evaluate("""(async () => {
+          window.__streams = []; const real = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+          navigator.mediaDevices.getUserMedia = async c => { const s = await real(c); window.__streams.push(s); return s; };
+          go('basair', { tab: 'review' });
+          const wrap = TafsirSection([{ s: 86, a: 1, b: 9 }, { s: 86, a: 10, b: 17 }], { explain: true }); document.body.append(wrap);
+          const dets = wrap.querySelectorAll('details'); dets[0].open = true; dets[1].open = true;
+          for (let i = 0; i < 50 && document.querySelectorAll('.bx-ex').length < 2; i++) await new Promise(r => setTimeout(r, 50));
+          const recBtn = [...document.querySelectorAll('.bx-ex[data-ex="86:1-9"] button')].find(b => b.textContent.includes('سجّلي'));
+          recBtn.click();
+          for (let i = 0; i < 40 && !BasairRec.rec; i++) await new Promise(r => setTimeout(r, 50));
+          await new Promise(r => setTimeout(r, 600));
+          const stop = [...document.querySelectorAll('.bx-ex[data-ex="86:1-9"] button')].find(b => b.textContent.includes('أوقفي'));
+          const other = [...document.querySelectorAll('.bx-ex[data-ex="86:10-17"] button')].find(b => b.textContent.includes('سجّلي'));
+          const res = { open: dets[0].open, stop: !!stop, otherDisabled: !!other && other.disabled };
+          stop.click();
+          for (let i = 0; i < 40 && BasairRec.rec; i++) await new Promise(r => setTimeout(r, 50));
+          res.draft = !!BasairRec.blob; res.live = window.__streams.flatMap(s => s.getTracks()).filter(t => t.readyState === 'live').length;
+          return res;
+        })()""")
+        ok('التسجيل لا يطوي القسم، وزر الإيقاف ظاهر، ولا تسجيل ثانٍ معه', r['open'] and r['stop'] and r['otherDisabled'], r)
+        ok('بعد الإيقاف: المسودة جاهزة ولا ميكروفون مفتوح', r['draft'] and r['live'] == 0, r)
 
         # ---- المساعدة وولي الأمر
         pg2 = await fresh('asst')

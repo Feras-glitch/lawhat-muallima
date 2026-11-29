@@ -34,6 +34,7 @@ const Tafsir = {
   },
 };
 const TAFSIR_FROM = 67; /* الملك */
+const TafsirOpen = new Set(); /* 0.24: أقسام التفسير المفتوحة تبقى مفتوحة بعد إعادة رسم الشاشة */
 /* نص الكتاب: ما بين {} كلمة شرحها الكتاب، تُعرض بالأحمر */
 function tafsirText(t) {
   const out = el('span'); const parts = String(t).split(/(\{[^}]*\})/);
@@ -71,15 +72,16 @@ function TafsirSection(segs, opts = {}) {
   }
   for (const g of list) {
     const name = `${SURAH_NAMES[g.s - 1]} ${g.a === g.b ? g.a : g.a + '–' + g.b}`;
-    const det = el('details', { class: 'tf-d', open: opts.open ? true : null }, el('summary', null, `📖 تفسير ${name}`));
+    const key = `${g.s}:${g.a}-${g.b}`;
+    const det = el('details', { class: 'tf-d', open: opts.open || TafsirOpen.has(key) ? true : null, 'data-seg': key }, el('summary', null, `📖 تفسير ${name}`));
     const fill = async () => {
       if (det.dataset.filled) return; det.dataset.filled = '1';
       const holder = el('div', { class: 'small muted' }, 'يُفتح…'); det.append(holder);
       try { const m = await Tafsir.load(); const sur = m.get(g.s); holder.replaceWith(sur ? tafsirBody(sur, g.a, g.b) : el('p', { class: 'small' }, 'السورة ليست في التفسير.')); if (opts.explain && sur && typeof BasairExplainBox === 'function') { const bx = BasairExplainBox(g); if (bx) det.append(bx); } }
       catch (e) { holder.textContent = e.message; det.dataset.filled = ''; }
     };
-    det.addEventListener('toggle', () => { if (det.open) fill(); });
-    if (opts.open) fill();
+    det.addEventListener('toggle', () => { if (det.open) { TafsirOpen.add(key); fill(); } else TafsirOpen.delete(key); });
+    if (opts.open || TafsirOpen.has(key)) fill();
     wrap.append(det);
   }
   return wrap;
