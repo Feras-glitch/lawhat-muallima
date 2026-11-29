@@ -8,7 +8,10 @@ import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.SystemClock;
+import android.Manifest;
+import android.content.pm.PackageManager;
 import android.webkit.JavascriptInterface;
+import android.webkit.PermissionRequest;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
@@ -36,6 +39,8 @@ public class MainActivity extends Activity {
     private static final String START = "https://" + HOST + "/assets/index.html";
     private static final int REQ_OPEN = 1;
     private static final int REQ_SAVE = 2;
+    private static final int REQ_MIC = 3;
+    private PermissionRequest micRequest;
 
     private WebView web;
     private ValueCallback<Uri[]> fileCallback;
@@ -79,6 +84,22 @@ public class MainActivity extends Activity {
         });
 
         web.setWebChromeClient(new WebChromeClient() {
+            /* 0.23: الميكروفون وحده، لصفحة التطبيق نفسها وحدها، وبإذن النظام */
+            @Override
+            public void onPermissionRequest(PermissionRequest request) {
+                boolean mine = request.getOrigin() != null && HOST.equals(request.getOrigin().getHost());
+                boolean audio = false;
+                for (String r : request.getResources()) if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(r)) audio = true;
+                if (!mine || !audio) { request.deny(); return; }
+                if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                    request.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE});
+                    return;
+                }
+                if (micRequest != null) micRequest.deny();
+                micRequest = request;
+                requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_MIC);
+            }
+
             @Override
             public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
                 if (fileCallback != null) fileCallback.onReceiveValue(null);
@@ -174,6 +195,15 @@ public class MainActivity extends Activity {
         public String appVersion() {
             return BuildConfig.VERSION_NAME + " (" + BuildConfig.VERSION_CODE + ")";
         }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
+        if (requestCode != REQ_MIC || micRequest == null) return;
+        PermissionRequest r = micRequest;
+        micRequest = null;
+        if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) r.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE});
+        else r.deny();
     }
 
     @Override

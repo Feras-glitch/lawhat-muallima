@@ -2,6 +2,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- 0.23 (بصائر): آية تسجّل شرح المقطع من اللوحة. يُطلب الإذن عند أول تسجيل وحده -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <!-- allowBackup=false: لا تُستعاد بيانات قديمة تلقائياً من نسخ Google فوق جهاز يزامن؛ النسخ الصريح من داخل البرنامج -->
     <application
         android:label="@string/app_name"

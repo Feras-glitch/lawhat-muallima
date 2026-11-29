@@ -95,10 +95,10 @@ Views.now = function () {
 /* ===== تسجيلات الأطفال من رفيق القرآن (0.19، قرار 29 نوفمبر) =====
    الطفل يرسل تسجيلاً بزر؛ ولي الأمر يستمع ويرسله إلى المعلمتين أو يحذفه؛ آية أو المساعدة تحكم، فيعود الحكم إلى جهاز الطفل.
    الصوت على الخادم حتى الحكم فقط، ويبقى على جهاز الطفل */
-const REC_LABELS = { 'by-heart|correct': 'صحيحة من حفظه', 'by-heart|mistakes': 'من حفظه مع أخطاء', 'by-heart|unchecked': 'من حفظه', 'little-help': 'بمساعدة قليلة', again: 'تُعاد', declined: 'لم يُرسل', expired: 'انتهت مدته بلا حكم', pending: 'عند المعلمة', awaiting: 'ينتظر ولي الأمر' };
+const REC_LABELS = { 'by-heart|correct': 'صحيحة من حفظه', 'by-heart|mistakes': 'من حفظه مع أخطاء', 'by-heart|unchecked': 'من حفظه', 'little-help': 'بمساعدة قليلة', again: 'تُعاد', declined: 'لم يُرسل', expired: 'انتهت مدته بلا حكم', pending: 'عند المعلمة', awaiting: 'ينتظر ولي الأمر', heard: 'سمعته المعلمة' };
 const REC_VERDICTS = [['by-heart', 'correct', 'صحيحة من حفظه'], ['by-heart', 'mistakes', 'من حفظه مع أخطاء'], ['little-help', null, 'بمساعدة قليلة'], ['again', null, 'تُعاد']];
 const recLabel = r => REC_LABELS[r.status === 'by-heart' ? 'by-heart|' + r.recitation : r.status] || r.status;
-const recWhat = r => `${childName(r.child)} · ${SURAH_NAMES[r.surah - 1] || ''} ${r.from_ayah === r.to_ayah ? r.from_ayah : r.from_ayah + '–' + r.to_ayah}`;
+const recWhat = r => `${r.kind === 'explain' ? '🎙 شرح بصوته (بصائر) · ' : ''}${childName(r.child)} · ${SURAH_NAMES[r.surah - 1] || ''} ${r.from_ayah === r.to_ayah ? r.from_ayah : r.from_ayah + '–' + r.to_ayah}`;
 const recDay = r => { const d = new Date(String(r.day) + 'T12:00:00'); return isNaN(d) ? '' : `${DAY_NAMES[d.getDay()]} ${String(r.day).slice(5).split('-').reverse().join('/')}`; };
 const recAudio = {};
 function RecordingsCard() {
@@ -124,7 +124,7 @@ function RecordingsCard() {
       box.append(el('div', { class: 'btns', style: 'margin-top:6px' }, send, drop));
     } else {
       const note = el('input', { type: 'text', maxlength: 300, placeholder: 'ملاحظة للطفل (اختيارية)', style: 'width:100%;margin-top:6px' });
-      box.append(note, el('div', { class: 'btns', style: 'margin-top:6px' }, REC_VERDICTS.map(([v, rc, label]) => { const b = el('button', { class: v === 'again' ? 'ghost small' : 'small' }, label); b.onclick = () => busy(b, async () => { await Sync.judgeRecording(r, v, rc, note.value.trim()); UI.toast(`حُفظ الحكم: ${label}`); }); return b; })));
+      box.append(note, el('div', { class: 'btns', style: 'margin-top:6px' }, (r.kind === 'explain' ? [['heard', null, 'سُمِع']] : REC_VERDICTS).map(([v, rc, label]) => { const b = el('button', { class: v === 'again' ? 'ghost small' : 'small' }, label); b.onclick = () => busy(b, async () => { await Sync.judgeRecording(r, v, rc, note.value.trim()); UI.toast(`حُفظ الحكم: ${label}`); }); return b; })));
     }
     return box;
   };
@@ -517,7 +517,7 @@ function MemorizeBox(c, a, st) {
   const shown = isLines(c) ? span() : (!d.pages[d.nextNew].linesDone && (half.checked || d.reduced) ? nextAyahSpan(d.nextNew, 0, 8) : d.nextLines);
   box.append(el('div', { class: 'row between' }, el('span', null, `الجديد: ${pagesText(d, d.nextNew, shown)}`), timerEl));
   /* 0.21: التفسير في مكانه تحت المقطع (كان رابطاً إلى صفحة خارجية في 0.18) */
-  { const ts = shown ? TafsirSection(ayatOfLines(d.nextNew, shown[0], shown[1])) : null; if (ts) box.append(ts); }
+  { const ts = shown ? TafsirSection(ayatOfLines(d.nextNew, shown[0], shown[1]), { explain: true }) : null; if (ts) box.append(ts); }
   if (isLines(c)) box.append(el('div', { class: 'row small' }, 'أسطر اليوم ', nIn, el('span', { class: 'muted' }, ` (أسطر آيات فقط، بلا اسم السورة والبسملة. المقدار اليومي ${d.dailyLines}، و4 على الأقل؛ تثبّته آية من صفحة الطفل ← «مقدار الحفظ اليومي»)`)));
   if (!isLines(c) && daysSoFar < 10) box.append(el('div', { class: 'muted' }, `أيام المعايرة: ${daysSoFar + 1} من 10 — نصف صفحة افتراضياً.`));
   if (d.paused && !a['override_' + c]) {

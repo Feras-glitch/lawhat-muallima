@@ -277,3 +277,54 @@ begin
   reset role;
   raise notice 'PASS: سطر رفاق التحفة (8 فحوص)';
 end $$;
+
+-- ===== 0.23: بصائر =====
+-- صفوف ملء السقف من كتلة التسجيلات تُزال أولاً، فلا يمنع السقفُ تسجيلَ الشرح هنا
+delete from public.recordings where client_id like 'sub_fill_%';
+do $$
+declare code text; code3 text; n int; aid uuid; rid uuid; st jsonb; small text := encode(decode(repeat('ab', 100), 'hex'), 'base64'); done boolean;
+begin
+  perform set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000a3', true); set local role authenticated;
+  code := public.create_device_code('c2'); code3 := public.create_device_code('c3');
+  perform public.basair_review_set(86, 'abcdef0123456789', 'approved', null);
+  begin perform public.basair_audio_begin(86, 1, 9, 'audio/webm', 100, 1); raise exception 'FAIL: ولي الأمر سجّل شرحاً'; exception when insufficient_privilege then null; end;
+  reset role;
+  perform set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000a2', true); set local role authenticated;
+  begin perform public.basair_review_set(86, 'abcdef0123456789', 'flagged', 'x'); raise exception 'FAIL: المساعدة اعتمدت'; exception when insufficient_privilege then null; end;
+  perform public.t_zero('المساعدة لا تغيّر الاعتماد مباشرة', $q$update public.basair_review set status = 'flagged'$q$);
+  reset role;
+  perform set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000a1', true); set local role authenticated;
+  aid := public.basair_audio_begin(86, 1, 9, 'audio/webm', 100, 1);
+  done := public.basair_audio_chunk(aid, 0, small); if not done then raise exception 'FAIL: الشرح لم يكتمل'; end if;
+  aid := public.basair_audio_begin(86, 1, 9, 'audio/webm', 100, 1); perform public.basair_audio_chunk(aid, 0, small);
+  select count(*) into n from public.basair_audio where surah = 86 and from_ayah = 1 and to_ayah = 9; if n <> 1 then raise exception 'FAIL: الشرح الجديد لم يحل محل القديم (%)', n; end if;
+  begin perform public.basair_audio_begin(86, 1, 9, 'audio/webm', 600000, 1); raise exception 'FAIL: حجم لا يطابق القطع'; exception when sqlstate '22023' then null; end;
+  reset role;
+  perform set_config('request.jwt.claim.sub', '', true); set local role anon;
+  st := public.basair_state(code);
+  if st->>'child' <> 'c2' or st->>'key' is null or jsonb_array_length(st->'reviews') <> 1 or jsonb_array_length(st->'audio') <> 1 then raise exception 'FAIL: حالة الجهاز %', st; end if;
+  if length(public.basair_audio_get(code, aid, 0)) = 0 then raise exception 'FAIL: الجهاز لم يقرأ الشرح'; end if;
+  perform public.basair_log_put(code, '[{"id":"bx-86-1-9-20261205-passed-1","day":"2026-12-05","surah":86,"from":1,"to":9,"track":"contemplator","kind":"passed","correct":4,"total":5}]'::jsonb);
+  perform public.basair_log_put(code, '[{"id":"bx-86-1-9-20261205-passed-1","day":"2026-12-05","surah":86,"from":1,"to":9,"track":"contemplator","kind":"passed","correct":4,"total":5}]'::jsonb);
+  begin perform public.basair_log_put(code, '[{"id":"bx-bad-000001","day":"2026-12-05","surah":86,"from":1,"to":9,"track":"explorer","kind":"passed","correct":6,"total":5}]'::jsonb); raise exception 'FAIL: صحيح أكثر من المجموع'; exception when check_violation then null; end;
+  begin perform public.basair_state('AAAAAAAAAAAAAAAA'); raise exception 'FAIL: رمز خاطئ قرأ الحالة'; exception when sqlstate '28000' then null; end;
+  perform public.t_deny('الجهاز لا يقرأ السجل', 'select count(*) from public.basair_log');
+  perform public.t_deny('الجهاز لا يقرأ قطع الشرح مباشرة', 'select count(*) from public.basair_audio_chunks');
+  select x.id into rid from public.recording_begin(code3, 'bx-ex-86-1-9-0001', 86, 1, 9, 'explain', current_date, 'audio/webm', 100, 1) x;
+  perform public.recording_chunk(code3, rid, 0, small);
+  reset role;
+  perform set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000a3', true); set local role authenticated;
+  perform public.approve_recording(rid, true);
+  reset role;
+  perform set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000a1', true); set local role authenticated;
+  select count(*) into n from public.basair_log where child = 'c2'; if n <> 1 then raise exception 'FAIL: السطر المكرر دخل مرتين (%)', n; end if;
+  begin perform public.judge_recording(rid, 'again', null, null); raise exception 'FAIL: حكم حفظ على شرح'; exception when sqlstate '22023' then null; end;
+  perform public.judge_recording(rid, 'heard', null, 'أحسنت');
+  select count(*) into n from public.recording_chunks where recording_id = rid; if n <> 0 then raise exception 'FAIL: صوت الشرح بقي بعد السماع'; end if;
+  reset role;
+  perform set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000a4', true); set local role authenticated;
+  select count(*) into n from public.basair_log; if n <> 0 then raise exception 'FAIL: حساب بلا دور قرأ السجل'; end if;
+  select count(*) into n from public.basair_review; if n <> 0 then raise exception 'FAIL: حساب بلا دور قرأ الاعتماد'; end if;
+  reset role;
+  raise notice 'PASS: بصائر (17 فحصاً)';
+end $$;

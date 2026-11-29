@@ -141,13 +141,14 @@ const Sync = {
       await this.pullRecordings(c);
       await this.pullTafsirKey(c);
       await this.pullTuhfa(c);
+      await this.pullBasair(c);
       this.guard(c);
       const rejN = st.rejected.length;
       this.lastOk = Date.now();
       this.lastError = this.incomplete ? 'المزامنة لم تكتمل بعد (دفعة كبيرة)؛ تُستكمل تلقائياً' : rejN ? `${rejN} سجل مرفوض بانتظار المعالجة (الإعدادات ← المرفوضات)` : null;
       Store.saveSettings();
       const playing = [...document.querySelectorAll('audio')].some(a => !a.paused);
-      if (n || (this.recChanged && ['now', 'dash', 'children', 'tafsir'].includes(App.view) && !playing)) UI.rerender();
+      if (n || (this.recChanged && ['now', 'dash', 'children', 'tafsir', 'basair'].includes(App.view) && !playing)) UI.rerender();
       this.recChanged = false;
     } catch (err) { this.lastError = err.message; }
     finally { this.busy = false; UI.renderStatus(); }
@@ -252,6 +253,67 @@ const Sync = {
       const rows = await r.json();
       if (this.sid() === c.id && Array.isArray(rows) && rows[0] && await Tafsir.accept(rows[0].key) && ['now', 'dash', 'tafsir'].includes(App.view)) this.recChanged = true;
     } catch (e) { /* بلا شبكة: يُعاد في المزامنة التالية */ }
+  },
+  /* ===== 0.23: بصائر =====
+     الاعتماد سورةً سورة، وشرح آية المسجَّل لكل مقطع، وسجل ما ينجزه كل طفل في رفيق القرآن. يُقرأ بعد كل مزامنة، والصوت عند الاستماع */
+  basair: { reviews: [], audio: [], log: [], at: 0, error: null },
+  async pullBasair(c) {
+    try {
+      if (!['aya', 'asst', 'parent'].includes(this.role())) return;
+      const since = dayKey(new Date(Date.now() - 60 * 864e5));
+      const get = async q => { const r = await fetch(`${c.url}/rest/v1/${q}`, { headers: this.headers() }); if (!r.ok) throw new Error(String(r.status)); return r.json(); };
+      const [reviews, audio, log] = await Promise.all([
+        get('basair_review?select=surah,content_hash,status,by,note,at'),
+        get('basair_audio?select=id,surah,from_ayah,to_ayah,mime,bytes,chunks,by,created_at&complete=is.true&order=surah,from_ayah'),
+        get(`basair_log?select=id,child,day,surah,from_ayah,to_ayah,track,kind,correct,total,created_at&day=gte.${since}&order=day.desc,created_at.desc&limit=500`)]);
+      if (this.sid() !== c.id || ![reviews, audio, log].every(Array.isArray)) return;
+      const sig = x => JSON.stringify([x.reviews, x.audio.map(a => a.id), x.log.map(l => l.id)]);
+      const before = sig(this.basair);
+      this.basair = { reviews: reviews.filter(r => Number.isInteger(r.surah)), audio: audio.filter(a => /^[0-9a-f-]{36}$/.test(String(a.id))), log: log.filter(l => /^c[1-3]$/.test(String(l.child))), at: Date.now(), error: null };
+      if (sig(this.basair) !== before) this.recChanged = true;
+    } catch (e) { this.basair.error = e.message === '404' ? 'الخادم لم يُحدَّث بعد: نفّذ SQL الإعداد الجديد' : 'تعذّرت قراءة بصائر'; }
+  },
+  async rpcAs(roles, fn, body) {
+    const c = this.cfg(); if (!c || !roles.includes(this.role())) throw new Error('هذا ليس لهذا الحساب');
+    if (!(await this.refresh())) throw new Error('انتهت الجلسة، أعيدي الدخول');
+    const r = await fetch(`${c.url}/rest/v1/rpc/${fn}`, { method: 'POST', headers: this.headers(true), body: JSON.stringify(body || {}) });
+    if (!r.ok) { let m = ''; try { m = (await r.json()).message || ''; } catch (e) {} throw new Error(r.status === 404 ? 'الخادم لم يُحدَّث بعد: نفّذ SQL الإعداد الجديد' : m === 'storage limit' ? 'امتلأت مساحة الشروح على الخادم (250 ميغابايت)' : 'تعذّر الطلب (' + r.status + ')'); }
+    return r.status === 204 ? null : r.json();
+  },
+  async basairReview(surah, hash, status, note) {
+    await this.rpcAs(['aya', 'parent'], 'basair_review_set', { p_surah: surah, p_hash: hash, p_status: status, p_note: note || null });
+    const i = this.basair.reviews.findIndex(r => r.surah === surah), row = { surah, content_hash: hash, status, by: this.role(), note: note || null, at: new Date().toISOString() };
+    if (i >= 0) this.basair.reviews[i] = row; else this.basair.reviews.push(row);
+  },
+  /* شرح آية لمقطع: قطع 512 كيلوبايت، كلها ممتلئة إلا الأخيرة، 24 على الأكثر */
+  async basairRecord(seg, blob) {
+    const bytes = new Uint8Array(await blob.arrayBuffer()), P = 524288, chunks = Math.ceil(bytes.length / P);
+    if (!bytes.length || chunks > 24) throw new Error('التسجيل أطول من المسموح (12 ميغابايت)');
+    const mime = String(blob.type || 'audio/webm').split(';')[0];
+    const id = await this.rpcAs(['aya'], 'basair_audio_begin', { p_surah: seg.s, p_from: seg.a, p_to: seg.b, p_mime: mime, p_bytes: bytes.length, p_chunks: chunks });
+    for (let i = 0; i < chunks; i++) {
+      const part = bytes.subarray(i * P, Math.min(bytes.length, (i + 1) * P)); let bin = '';
+      for (let k = 0; k < part.length; k += 8192) bin += String.fromCharCode.apply(null, part.subarray(k, k + 8192));
+      await this.rpcAs(['aya'], 'basair_audio_chunk', { p_id: id, p_idx: i, p_data: btoa(bin) });
+    }
+    await this.pullBasair(this.cfg());
+    return id;
+  },
+  async basairAudioDelete(id) { await this.rpcAs(['aya'], 'basair_audio_delete', { p_id: id }); this.basair.audio = this.basair.audio.filter(a => a.id !== id); },
+  async basairAudioBlob(a) {
+    const c = this.cfg(); if (!c) throw new Error('لم يُضبط الخادم');
+    if (!(await this.refresh())) throw new Error('انتهت الجلسة، أعيدي الدخول');
+    const parts = [];
+    for (let i = 0; i < a.chunks; i++) {
+      const r = await fetch(`${c.url}/rest/v1/basair_audio_chunks?audio_id=eq.${a.id}&idx=eq.${i}&select=data`, { headers: this.headers() });
+      if (!r.ok) throw new Error('تعذّر تنزيل الشرح (' + r.status + ')');
+      const j = await r.json(); const hex = j && j[0] && j[0].data;
+      if (typeof hex !== 'string' || !/^\\x([0-9a-f]{2})+$/.test(hex)) throw new Error('الشرح لم يعد على الخادم');
+      const u = new Uint8Array((hex.length - 2) / 2);
+      for (let k = 0; k < u.length; k++) u[k] = parseInt(hex.substr(2 + k * 2, 2), 16);
+      parts.push(u);
+    }
+    return new Blob(parts, { type: /^audio\/[a-z0-9.+-]+$/.test(String(a.mime)) ? a.mime : 'audio/webm' });
   },
   async approveRecording(rec, send) {
     const c = this.cfg(); if (!c || this.role() !== 'parent') throw new Error('الموافقة لحساب ولي الأمر');
@@ -803,5 +865,184 @@ begin
 end $fn$;
 revoke all on function public.tuhfa_progress_put(text, int, int, text, int, date) from public;
 grant execute on function public.tuhfa_progress_put(text, int, int, text, int, date) to anon, authenticated;
+-- ===== 0.23: بصائر (قرارات 29 نوفمبر 2026) =====
+-- الاعتماد سورةً سورة (آية أو ولي الأمر، أيهما سبق)، وشرح آية المسجَّل لكل مقطع، وسجل إنجاز كل طفل، و«أشرح بصوتي»
+create table if not exists public.basair_review (
+  surah int primary key check (surah between 1 and 114),
+  content_hash text not null check (content_hash ~ '^[0-9a-f]{16,64}$'),
+  status text not null check (status in ('approved','flagged')),
+  by text not null check (by in ('aya','asst','parent')),
+  note text check (length(note) <= 1000),
+  at timestamptz not null default now()
+);
+alter table public.basair_review enable row level security;
+drop policy if exists basair_review_read on public.basair_review;
+create policy basair_review_read on public.basair_review for select to authenticated using ((select public.my_role()) in ('aya','asst','parent'));
+revoke all on public.basair_review from anon; grant select on public.basair_review to authenticated;
+create or replace function public.basair_review_set(p_surah int, p_hash text, p_status text, p_note text) returns void
+language plpgsql security definer set search_path = '' as $fn$
+declare me text := (select public.my_role());
+begin
+  if me is null or me not in ('aya','parent') then raise exception 'not allowed' using errcode = '42501'; end if;
+  insert into public.basair_review (surah, content_hash, status, by, note, at) values (p_surah, p_hash, p_status, me, nullif(left(coalesce(p_note,''),1000),''), now())
+    on conflict (surah) do update set content_hash = excluded.content_hash, status = excluded.status, by = excluded.by, note = excluded.note, at = now();
+end $fn$;
+-- شرح آية المسجَّل لمقطع: يبقى (ليس صوت طفل)، سقفه الكلي 250 ميغابايت، والجديد للمقطع نفسه يحل محل القديم
+create table if not exists public.basair_audio (
+  id uuid primary key default gen_random_uuid(),
+  surah int not null check (surah between 1 and 114),
+  from_ayah int not null check (from_ayah between 1 and 286),
+  to_ayah int not null check (to_ayah between from_ayah and 286),
+  mime text not null check (mime ~ '^audio/[a-z0-9.+-]{1,40}$'),
+  bytes int not null check (bytes between 1 and 12582912),
+  chunks int not null check (chunks between 1 and 24),
+  complete boolean not null default false,
+  by text not null check (by in ('aya','asst','parent')),
+  created_at timestamptz not null default now()
+);
+create table if not exists public.basair_audio_chunks (
+  audio_id uuid not null references public.basair_audio(id) on delete cascade,
+  idx int not null check (idx between 0 and 23),
+  data bytea not null check (octet_length(data) between 1 and 524288),
+  primary key (audio_id, idx)
+);
+alter table public.basair_audio enable row level security;
+alter table public.basair_audio_chunks enable row level security;
+drop policy if exists basair_audio_read on public.basair_audio;
+drop policy if exists basair_audio_chunks_read on public.basair_audio_chunks;
+create policy basair_audio_read on public.basair_audio for select to authenticated using ((select public.my_role()) in ('aya','asst','parent'));
+create policy basair_audio_chunks_read on public.basair_audio_chunks for select to authenticated using ((select public.my_role()) in ('aya','asst','parent'));
+revoke all on public.basair_audio, public.basair_audio_chunks from anon;
+grant select on public.basair_audio, public.basair_audio_chunks to authenticated;
+create or replace function public.basair_audio_begin(p_surah int, p_from int, p_to int, p_mime text, p_bytes int, p_chunks int) returns uuid
+language plpgsql security definer set search_path = '' as $fn$
+declare me text := (select public.my_role()); i uuid;
+begin
+  if me is distinct from 'aya' then raise exception 'not allowed' using errcode = '42501'; end if;
+  if p_bytes is null or p_chunks is null or p_chunks <> ceil(p_bytes / 524288.0)::int then raise exception 'bad size' using errcode = '22023'; end if;
+  delete from public.basair_audio where complete = false and created_at < now() - interval '1 day';
+  if (select coalesce(sum(bytes),0) from public.basair_audio) + p_bytes > 262144000 then raise exception 'storage limit' using errcode = '53400'; end if;
+  insert into public.basair_audio (surah, from_ayah, to_ayah, mime, bytes, chunks, by) values (p_surah, p_from, p_to, p_mime, p_bytes, p_chunks, me) returning id into i;
+  return i;
+end $fn$;
+create or replace function public.basair_audio_chunk(p_id uuid, p_idx int, p_data text) returns boolean
+language plpgsql security definer set search_path = '' as $fn$
+declare me text := (select public.my_role()); r public.basair_audio%rowtype; b bytea; n int; total bigint;
+begin
+  if me is distinct from 'aya' then raise exception 'not allowed' using errcode = '42501'; end if;
+  select * into r from public.basair_audio where id = p_id for update;
+  if not found or r.complete then raise exception 'no upload' using errcode = '22023'; end if;
+  if p_idx < 0 or p_idx >= r.chunks then raise exception 'bad index' using errcode = '22023'; end if;
+  b := decode(p_data, 'base64');
+  if octet_length(b) = 0 or octet_length(b) > 524288 or (p_idx < r.chunks - 1 and octet_length(b) <> 524288) then raise exception 'bad chunk' using errcode = '22023'; end if;
+  insert into public.basair_audio_chunks (audio_id, idx, data) values (r.id, p_idx, b) on conflict do nothing;
+  select count(*), coalesce(sum(octet_length(k.data)),0) into n, total from public.basair_audio_chunks k where k.audio_id = r.id;
+  if n = r.chunks then
+    if total <> r.bytes then delete from public.basair_audio_chunks where audio_id = r.id; raise exception 'size mismatch' using errcode = '22023'; end if;
+    update public.basair_audio set complete = true where id = r.id;
+    delete from public.basair_audio where id <> r.id and surah = r.surah and from_ayah = r.from_ayah and to_ayah = r.to_ayah and complete;
+    return true;
+  end if;
+  return false;
+end $fn$;
+create or replace function public.basair_audio_delete(p_id uuid) returns void
+language plpgsql security definer set search_path = '' as $fn$
+begin
+  if (select public.my_role()) is distinct from 'aya' then raise exception 'not allowed' using errcode = '42501'; end if;
+  delete from public.basair_audio where id = p_id;
+end $fn$;
+-- سجل إنجاز بصائر: سطر لكل مقطع أو مراجعة يرسله جهاز الطفل برمزه، ويبقى 180 يوماً
+create table if not exists public.basair_log (
+  id text primary key check (id ~ '^[A-Za-z0-9_-]{8,100}$'),
+  child text not null check (child in ('c1','c2','c3')),
+  day date not null,
+  surah int not null check (surah between 1 and 114),
+  from_ayah int not null check (from_ayah between 1 and 286),
+  to_ayah int not null check (to_ayah between from_ayah and 286),
+  track text not null check (track in ('explorer','contemplator')),
+  kind text not null check (kind in ('passed','listened','failed','review-passed','review-failed')),
+  correct int not null default 0 check (correct between 0 and 20),
+  total int not null default 0 check (total between 0 and 20 and correct <= total),
+  created_at timestamptz not null default now()
+);
+alter table public.basair_log enable row level security;
+drop policy if exists basair_log_read on public.basair_log;
+create policy basair_log_read on public.basair_log for select to authenticated using ((select public.my_role()) in ('aya','asst','parent'));
+revoke all on public.basair_log from anon; grant select on public.basair_log to authenticated;
+create or replace function public.basair_log_put(p_code text, p_rows jsonb) returns int
+language plpgsql security definer set search_path = '' as $fn$
+declare c text; r jsonb; n int := 0;
+begin
+  c := public.device_child(p_code);
+  if c is null then raise exception 'bad code' using errcode = '28000'; end if;
+  if jsonb_typeof(p_rows) <> 'array' or jsonb_array_length(p_rows) > 50 then raise exception 'bad rows' using errcode = '22023'; end if;
+  for r in select * from jsonb_array_elements(p_rows) loop
+    insert into public.basair_log (id, child, day, surah, from_ayah, to_ayah, track, kind, correct, total)
+      values (r->>'id', c, (r->>'day')::date, (r->>'surah')::int, (r->>'from')::int, (r->>'to')::int, r->>'track', r->>'kind', coalesce((r->>'correct')::int,0), coalesce((r->>'total')::int,0))
+      on conflict (id) do nothing;
+    n := n + 1;
+  end loop;
+  delete from public.basair_log where created_at < now() - interval '180 days';
+  return n;
+end $fn$;
+-- ما يقرؤه جهاز الطفل برمزه: معرّف طفله، ومفتاح النص، والاعتمادات، وقائمة الشروح المسجّلة
+create or replace function public.basair_state(p_code text) returns jsonb
+language plpgsql stable security definer set search_path = '' as $fn$
+declare c text;
+begin
+  c := public.device_child(p_code);
+  if c is null then raise exception 'bad code' using errcode = '28000'; end if;
+  return jsonb_build_object(
+    'child', c,
+    'key', (select k.key from public.tafsir_key k where k.id = 1),
+    'reviews', coalesce((select jsonb_agg(jsonb_build_object('surah', r.surah, 'hash', r.content_hash, 'status', r.status)) from public.basair_review r), '[]'::jsonb),
+    'audio', coalesce((select jsonb_agg(jsonb_build_object('id', a.id, 'surah', a.surah, 'from', a.from_ayah, 'to', a.to_ayah, 'mime', a.mime, 'bytes', a.bytes, 'chunks', a.chunks, 'at', a.created_at) order by a.surah, a.from_ayah) from public.basair_audio a where a.complete), '[]'::jsonb));
+end $fn$;
+create or replace function public.basair_audio_get(p_code text, p_id uuid, p_idx int) returns text
+language plpgsql stable security definer set search_path = '' as $fn$
+declare d bytea;
+begin
+  if public.device_child(p_code) is null then raise exception 'bad code' using errcode = '28000'; end if;
+  select k.data into d from public.basair_audio_chunks k join public.basair_audio a on a.id = k.audio_id where k.audio_id = p_id and k.idx = p_idx and a.complete;
+  if d is null then raise exception 'no audio' using errcode = '22023'; end if;
+  return encode(d, 'base64');
+end $fn$;
+-- «أشرح بصوتي»: تسجيل من نوع explain يمر بموافقة ولي الأمر، ثم تسمعه آية فتعلّمه «سُمِع» فيُحذف صوته
+alter table public.recordings drop constraint if exists recordings_kind_check;
+alter table public.recordings add constraint recordings_kind_check check (kind in ('memorization','revision','reading','explain'));
+alter table public.recordings drop constraint if exists recordings_status_check;
+alter table public.recordings add constraint recordings_status_check
+  check (status in ('uploading','awaiting','declined','pending','by-heart','little-help','again','expired','heard'));
+create or replace function public.judge_recording(p_id uuid, p_verdict text, p_recitation text, p_note text) returns void
+language plpgsql security definer set search_path = '' as $fn$
+declare me text; k text;
+begin
+  me := (select public.my_role());
+  if me is null or me not in ('aya','asst') then raise exception 'not allowed' using errcode = '42501'; end if;
+  select kind into k from public.recordings where id = p_id;
+  if k = 'explain' then
+    if p_verdict <> 'heard' or p_recitation is not null then raise exception 'bad verdict' using errcode = '22023'; end if;
+  else
+    if p_verdict not in ('by-heart','little-help','again') then raise exception 'bad verdict' using errcode = '22023'; end if;
+    if (p_verdict = 'by-heart') <> (p_recitation is not null) or (p_recitation is not null and p_recitation not in ('correct','mistakes','unchecked')) then
+      raise exception 'bad recitation' using errcode = '22023'; end if;
+  end if;
+  update public.recordings set status = p_verdict, recitation = p_recitation, note = nullif(left(coalesce(p_note, ''), 300), ''),
+    judged_by = me, judged_at = now()
+    where id = p_id and status in ('pending','by-heart','little-help','again','heard');
+  if not found then raise exception 'not judgeable' using errcode = '22023'; end if;
+  delete from public.recording_chunks where recording_id = p_id;
+  perform public.recordings_cleanup();
+end $fn$;
+revoke all on function public.basair_review_set(int,text,text,text) from public, anon;
+revoke all on function public.basair_audio_begin(int,int,int,text,int,int) from public, anon;
+revoke all on function public.basair_audio_chunk(uuid,int,text) from public, anon;
+revoke all on function public.basair_audio_delete(uuid) from public, anon;
+revoke all on function public.basair_log_put(text,jsonb) from public;
+revoke all on function public.basair_state(text) from public;
+revoke all on function public.basair_audio_get(text,uuid,int) from public;
+revoke all on function public.judge_recording(uuid,text,text,text) from public, anon;
+grant execute on function public.basair_review_set(int,text,text,text), public.basair_audio_begin(int,int,int,text,int,int), public.basair_audio_chunk(uuid,int,text), public.basair_audio_delete(uuid), public.judge_recording(uuid,text,text,text) to authenticated;
+grant execute on function public.basair_log_put(text,jsonb), public.basair_state(text), public.basair_audio_get(text,uuid,int) to anon, authenticated;
 -- ثم: Authentication > Users > أنشئ ثلاثة مستخدمين بالبريد وكلمة السر،
 -- ثم في Table Editor > profiles أضف صفاً لكل مستخدم: user_id (من صفحة المستخدم) و role: aya / asst / parent`;

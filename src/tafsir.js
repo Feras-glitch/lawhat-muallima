@@ -27,6 +27,7 @@ const Tafsir = {
       const text = await new Response(new Blob([zipped]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
       const j = JSON.parse(text);
       this.data = new Map(j.surahs.map(s => [s.s, s]));
+      this.pictures = j.pictures || {}; /* 0.23: كتالوج صور بصائر */
       return this.data;
     })();
     try { return await this.busy; } catch (e) { this.busy = null; this.error = e.message; throw new Error('تعذّر فتح التفسير على هذا الجهاز'); }
@@ -74,7 +75,7 @@ function TafsirSection(segs, opts = {}) {
     const fill = async () => {
       if (det.dataset.filled) return; det.dataset.filled = '1';
       const holder = el('div', { class: 'small muted' }, 'يُفتح…'); det.append(holder);
-      try { const m = await Tafsir.load(); const sur = m.get(g.s); holder.replaceWith(sur ? tafsirBody(sur, g.a, g.b) : el('p', { class: 'small' }, 'السورة ليست في التفسير.')); }
+      try { const m = await Tafsir.load(); const sur = m.get(g.s); holder.replaceWith(sur ? tafsirBody(sur, g.a, g.b) : el('p', { class: 'small' }, 'السورة ليست في التفسير.')); if (opts.explain && sur && typeof BasairExplainBox === 'function') { const bx = BasairExplainBox(g); if (bx) det.append(bx); } }
       catch (e) { holder.textContent = e.message; det.dataset.filled = ''; }
     };
     det.addEventListener('toggle', () => { if (det.open) fill(); });
@@ -98,11 +99,12 @@ function HalaqaCard(d) {
   const now = d || App.now();
   const segs = memorizedSince('c3', weekStart(now));
   const thursday = now.getDay() === 4;
-  if (!thursday) return el('div', { class: 'card tf-entry' }, el('button', { class: 'ghost', onclick: () => go('tafsir') }, '📖 التفسير: جزء تبارك وجزء عمّ'));
+  const bx = typeof BasairEntry === 'function' ? BasairEntry() : null;
+  if (!thursday) return el('div', { class: 'card tf-entry' }, el('div', { class: 'btns' }, el('button', { class: 'ghost', onclick: () => go('tafsir') }, '📖 التفسير: جزء تبارك وجزء عمّ'), bx));
   return el('div', { class: 'card', id: 'halaqa-card' }, el('h2', null, 'الحلقة العائلية: تفسير'),
     el('p', { class: 'small muted' }, `على مسار ${childName('c3')}: ما حفظه هذا الأسبوع.`),
     segs.length ? TafsirSection(segs) : el('p', { class: 'small' }, `لم يُسجَّل لـ${childName('c3')} حفظ جديد هذا الأسبوع. اختاري سورة من «التفسير».`),
-    el('button', { class: 'ghost small', onclick: () => go('tafsir') }, '📖 كل السور'));
+    el('div', { class: 'btns' }, el('button', { class: 'ghost small', onclick: () => go('tafsir') }, '📖 كل السور'), bx));
 }
 /* 0.22: سطر رفاق التحفة: «التحفة: 5 من 16 أقسام · آخرها الإخفاء · ⭐ 12 · أمس» */
 function tuhfaLine(c) {

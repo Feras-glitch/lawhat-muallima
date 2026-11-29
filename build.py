@@ -10,7 +10,7 @@ def git(*a):
     except Exception:
         return ''
 
-FILES = ['data.js', 'tafsir-data.js', 'model.js', 'sync.js', 'ui-core.js', 'ui-now.js', 'ui-child.js', 'backup.js', 'ui-parent.js', 'ui-present.js', 'tafsir.js']
+FILES = ['data.js', 'tafsir-data.js', 'model.js', 'sync.js', 'ui-core.js', 'ui-now.js', 'ui-child.js', 'backup.js', 'ui-parent.js', 'ui-present.js', 'tafsir.js', 'basair.js']
 version = (root / 'VERSION').read_text(encoding='utf-8').strip()
 # آخر commit غيّر المصدر (لا آخر commit في المستودع): البناء المحلي وبناء CI لنفس المصدر يحملان البصمة نفسها،
 # فلا تختلف بسبب commit للبناء أو للتوثيق أو لـ CI بعده

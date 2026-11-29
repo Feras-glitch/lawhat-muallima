@@ -161,3 +161,9 @@ button.opennow{border-color:var(--brand)}
 mark.tf-w{background:none;color:#c0392b;font-weight:700}
 .tf-fw{margin-top:8px}
 .tf-grid{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 12px}
+/* 0.23: بصائر */
+.bx-ex{margin-top:10px;padding:10px;border:1px dashed var(--line);border-radius:10px;display:flex;flex-direction:column;gap:6px}
+.bx-review .bx-v{border-top:1px solid var(--line);padding:6px 0}
+.bx-review .q{font-family:'Amiri Quran','KFGQPC Uthmanic Script HAFS',serif;font-size:1.15em}
+.bx-q{border-top:1px solid var(--line);padding:8px 0}
+.bx-q summary{cursor:pointer}
