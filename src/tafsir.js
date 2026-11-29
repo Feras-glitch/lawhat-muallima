@@ -104,6 +104,13 @@ function HalaqaCard(d) {
     segs.length ? TafsirSection(segs) : el('p', { class: 'small' }, `لم يُسجَّل لـ${childName('c3')} حفظ جديد هذا الأسبوع. اختاري سورة من «التفسير».`),
     el('button', { class: 'ghost small', onclick: () => go('tafsir') }, '📖 كل السور'));
 }
+/* 0.22: سطر رفاق التحفة: «التحفة: 5 من 16 أقسام · آخرها الإخفاء · ⭐ 12 · أمس» */
+function tuhfaLine(c) {
+  const t = (Store.settings.tuhfa || {})[c]; if (!t) return null;
+  let when = '';
+  if (t.day) { const n = Math.round((Date.parse(todayKey() + 'T12:00:00') - Date.parse(t.day + 'T12:00:00')) / 864e5); when = n <= 0 ? 'اليوم' : n === 1 ? 'أمس' : n < 7 ? `قبل ${n} أيام` : t.day.slice(5).split('-').reverse().join('/'); }
+  return `التحفة: ${t.done} من ${t.total} قسماً${t.last ? ` · آخرها ${t.last}` : ''}${t.stars ? ` · ⭐ ${t.stars}` : ''}${when ? ` · ${when}` : ''}`;
+}
 function go(view, sub) { App.view = view; App.sub = sub || {}; UI.rerender(); window.scrollTo(0, 0); }
 /* شاشة التفسير: اختيار سورة، ثم السورة كلها */
 Views.tafsir = function () {

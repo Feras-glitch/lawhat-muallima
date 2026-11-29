@@ -140,13 +140,14 @@ const Sync = {
       await this.pushPassages(c);
       await this.pullRecordings(c);
       await this.pullTafsirKey(c);
+      await this.pullTuhfa(c);
       this.guard(c);
       const rejN = st.rejected.length;
       this.lastOk = Date.now();
       this.lastError = this.incomplete ? 'المزامنة لم تكتمل بعد (دفعة كبيرة)؛ تُستكمل تلقائياً' : rejN ? `${rejN} سجل مرفوض بانتظار المعالجة (الإعدادات ← المرفوضات)` : null;
       Store.saveSettings();
       const playing = [...document.querySelectorAll('audio')].some(a => !a.paused);
-      if (n || (this.recChanged && ['now', 'dash'].includes(App.view) && !playing)) UI.rerender();
+      if (n || (this.recChanged && ['now', 'dash', 'children', 'tafsir'].includes(App.view) && !playing)) UI.rerender();
       this.recChanged = false;
     } catch (err) { this.lastError = err.message; }
     finally { this.busy = false; UI.renderStatus(); }
@@ -229,6 +230,19 @@ const Sync = {
   },
   async setBackupKey(key) { await this.rpcParent('set_backup_key', { p_hash: await ServerBackup.tokenHash(key) }); },
   async backupStatus() { const rows = await this.rpcParent('backup_status'); return Array.isArray(rows) && rows[0] ? rows[0] : null; },
+  /* 0.22: سطر تقدّم رفاق التحفة لكل طفل (يرسله جهاز الطفل برمز جهازه). يُحفظ على الجهاز ليظهر بلا إنترنت */
+  async pullTuhfa(c) {
+    try {
+      if (!['aya', 'asst', 'parent'].includes(this.role())) return;
+      const r = await fetch(`${c.url}/rest/v1/tuhfa_progress?select=child,done,total,last_section,stars,day,updated_at`, { headers: this.headers() });
+      if (!r.ok) return;
+      const rows = await r.json();
+      if (this.sid() !== c.id || !Array.isArray(rows)) return;
+      const m = {};
+      for (const x of rows) if (x && /^c[1-3]$/.test(String(x.child)) && Number.isInteger(x.done) && Number.isInteger(x.total)) m[x.child] = { done: x.done, total: x.total, last: typeof x.last_section === 'string' ? x.last_section.slice(0, 80) : '', stars: Number.isInteger(x.stars) ? x.stars : 0, day: /^\d{4}-\d{2}-\d{2}$/.test(String(x.day)) ? x.day : null };
+      if (JSON.stringify(m) !== JSON.stringify(Store.settings.tuhfa || {})) { Store.settings.tuhfa = m; Store.saveSettings(); if (['dash', 'children'].includes(App.view)) this.recChanged = true; }
+    } catch (e) { /* بلا شبكة: يبقى آخر ما وصل */ }
+  },
   /* 0.21: مفتاح التفسير، مرة واحدة لكل جهاز (يتجدد إن تغيّر نص التفسير المشفّر في إصدار لاحق) */
   async pullTafsirKey(c) {
     try {
@@ -758,5 +772,36 @@ create policy tafsir_key_read_family on public.tafsir_key for select to authenti
   using ((select public.my_role()) in ('aya','asst','parent'));
 revoke all on public.tafsir_key from anon;
 grant select on public.tafsir_key to authenticated;
+-- ===== 0.22: سطر تقدّم رفاق التحفة =====
+-- جهاز الطفل يرسله برمز جهازه نفسه: سطر واحد لكل طفل، بلا اسم ولا تسجيلات ولا إجابات
+create table if not exists public.tuhfa_progress (
+  child text primary key check (child in ('c1','c2','c3')),
+  done int not null check (done between 0 and 100),
+  total int not null check (total between 1 and 100 and done <= total),
+  last_section text check (length(last_section) <= 80),
+  stars int not null default 0 check (stars between 0 and 1000),
+  day date,
+  updated_at timestamptz not null default now()
+);
+alter table public.tuhfa_progress enable row level security;
+drop policy if exists tuhfa_progress_read_family on public.tuhfa_progress;
+create policy tuhfa_progress_read_family on public.tuhfa_progress for select to authenticated
+  using ((select public.my_role()) in ('aya','asst','parent'));
+revoke all on public.tuhfa_progress from anon;
+grant select on public.tuhfa_progress to authenticated;
+create or replace function public.tuhfa_progress_put(p_code text, p_done int, p_total int, p_last text, p_stars int, p_day date)
+returns void language plpgsql security definer set search_path = '' as $fn$
+declare c text;
+begin
+  c := public.device_child(p_code);
+  if c is null then raise exception 'bad code' using errcode = '28000'; end if;
+  if p_day is not null and (p_day > current_date + 1 or p_day < current_date - 30) then p_day := current_date; end if;
+  insert into public.tuhfa_progress (child, done, total, last_section, stars, day, updated_at)
+    values (c, p_done, p_total, nullif(left(coalesce(p_last, ''), 80), ''), coalesce(p_stars, 0), coalesce(p_day, current_date), now())
+    on conflict (child) do update set done = excluded.done, total = excluded.total, last_section = excluded.last_section,
+      stars = excluded.stars, day = excluded.day, updated_at = now();
+end $fn$;
+revoke all on function public.tuhfa_progress_put(text, int, int, text, int, date) from public;
+grant execute on function public.tuhfa_progress_put(text, int, int, text, int, date) to anon, authenticated;
 -- ثم: Authentication > Users > أنشئ ثلاثة مستخدمين بالبريد وكلمة السر،
 -- ثم في Table Editor > profiles أضف صفاً لكل مستخدم: user_id (من صفحة المستخدم) و role: aya / asst / parent`;

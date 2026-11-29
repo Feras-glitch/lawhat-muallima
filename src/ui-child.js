@@ -17,6 +17,7 @@ Views.children = function () {
 function ChildSummary(c) {
   const h = healthOf(c); const d = h.st; const wrap = el('div');
   const greens = d.far.filter(p => d.pages[p].color === 'green').length;
+  { const tl = tuhfaLine(c); if (tl) wrap.append(el('div', { class: 'card small', id: 'tuhfa-line' }, '📘 ', tl)); }
   wrap.append(el('div', { class: 'card' }, el('div', { class: 'row between' }, el('h2', null, CHILDREN[c].name), el('span', null, el('span', { class: 'light ' + h.light }), ' ', lightText(h))),
     el('div', { class: 'kpi' }, el('div', null, el('div', { class: 'v' }, d.far.length), el('div', { class: 'k' }, 'صفحة في البعيد')), el('div', null, el('div', { class: 'v' }, d.near.length), el('div', { class: 'k' }, 'صفحة في القريب')), el('div', null, el('div', { class: 'v' }, d.quota), el('div', { class: 'k' }, 'حصة البعيد اليومية'))),
     el('div', { class: 'kpi', style: 'margin-top:10px' }, el('div', null, el('div', { class: 'v' }, h.examGreen == null && !h.examIncomplete ? '—' : h.examIncomplete ? `${h.examN} من ${h.examNeed}` : `${h.examClean}/${h.examN}`), el('div', { class: 'k' }, h.examIncomplete ? `فحص ${fmtDay(h.examDay)} غير مكتمل` : h.examDay ? `أخضر في فحص ${fmtDay(h.examDay)}` : 'لم يُفحص بعد')), el('div', null, el('div', { class: 'v' }, h.gateFails), el('div', { class: 'k' }, 'سقوط بوابة هذا الأسبوع')), el('div', null, el('div', { class: 'v' }, d.far.length ? d.maxGap : '—'), el('div', { class: 'k' }, 'أطول صفحة بلا تسميع (يوم)')))));

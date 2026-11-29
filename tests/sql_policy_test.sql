@@ -251,3 +251,29 @@ begin
   reset role;
   raise notice 'PASS: مفتاح التفسير (6 فحوص)';
 end $$;
+
+-- ===== 0.22: سطر رفاق التحفة برمز الجهاز =====
+do $$
+declare code text; n int; r record;
+begin
+  perform set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000a3', true); set local role authenticated;
+  code := public.create_device_code('c1');
+  reset role;
+  perform set_config('request.jwt.claim.sub', '', true); set local role anon;
+  perform public.tuhfa_progress_put(code, 5, 16, 'الإخفاء', 12, current_date);
+  perform public.tuhfa_progress_put(code, 6, 16, 'النون والميم المشددتان', 15, current_date - 100);
+  perform public.t_deny('الجهاز لا يقرأ الأسطر', 'select count(*) from public.tuhfa_progress');
+  begin perform public.tuhfa_progress_put('AAAAAAAAAAAAAAAA', 1, 16, 'x', 1, current_date); raise exception 'FAIL: رمز خاطئ كتب سطراً'; exception when sqlstate '28000' then null; end;
+  begin perform public.tuhfa_progress_put(code, 17, 16, 'x', 1, current_date); raise exception 'FAIL: منجز أكثر من المجموع'; exception when check_violation then null; end;
+  reset role;
+  perform set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000a2', true); set local role authenticated;
+  select * into r from public.tuhfa_progress where child = 'c1';
+  if r.done <> 6 or r.last_section <> 'النون والميم المشددتان' or r.day <> current_date then raise exception 'FAIL: السطر عند المساعدة %', row_to_json(r); end if;
+  select count(*) into n from public.tuhfa_progress; if n <> 1 then raise exception 'FAIL: أكثر من سطر لطفل واحد'; end if;
+  perform public.t_zero('المساعدة لا تعدّل السطر', $q$update public.tuhfa_progress set done = 0$q$);
+  reset role;
+  perform set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000a4', true); set local role authenticated;
+  select count(*) into n from public.tuhfa_progress; if n <> 0 then raise exception 'FAIL: حساب بلا دور قرأ السطر'; end if;
+  reset role;
+  raise notice 'PASS: سطر رفاق التحفة (8 فحوص)';
+end $$;
