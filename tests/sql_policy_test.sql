@@ -200,3 +200,30 @@ begin
   reset role;
   raise notice 'PASS: تسجيلات الأطفال (22 فحصاً)';
 end $$;
+
+-- ===== 0.20: النسخة الأسبوعية (ولي الأمر يسجّل البصمة، والقراءة بالرمز وحده، وبلا سجل الأسماء) =====
+grant select, insert, update, delete on public.backup_keys to authenticated, anon;
+do $$
+declare tok text := 'test-backup-token'; n int; st timestamptz;
+begin
+  perform set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000a1', true); set local role authenticated;
+  perform public.t_deny('آية لا تسجّل مفتاح النسخة', format('select public.set_backup_key(%L)', encode(sha256(convert_to(tok, 'UTF8')), 'hex')));
+  perform public.t_deny('آية لا ترى حالة النسخة', 'select * from public.backup_status()');
+  reset role;
+  perform set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000a3', true); set local role authenticated;
+  perform public.set_backup_key(encode(sha256(convert_to(tok, 'UTF8')), 'hex'));
+  select count(*) into n from public.backup_keys; if n <> 0 then raise exception 'FAIL: ولي الأمر يقرأ جدول المفاتيح مباشرة'; end if;
+  reset role;
+  insert into public.events(id, ts, day, by, child, type, payload) values ('bk-names', 99, '2026-12-05', 'parent', null, 'names', '{"names":{"c1":"x"}}');
+  perform set_config('request.jwt.claim.sub', '', true); set local role anon;
+  begin perform * from public.backup_events('wrong', null, null, 10); raise exception 'FAIL: رمز خاطئ قرأ النسخة'; exception when sqlstate '28000' then null; end;
+  begin perform * from public.backup_events(encode(sha256(convert_to(tok, 'UTF8')), 'hex'), null, null, 10); raise exception 'FAIL: البصمة نفسها قرأت النسخة'; exception when sqlstate '28000' then null; end;
+  select count(*) into n from public.backup_events(tok, null, null, 1000) x where x.type = 'names'; if n <> 0 then raise exception 'FAIL: سجل الأسماء في النسخة'; end if;
+  select count(*) into n from public.backup_events(tok, null, null, 1000); if n = 0 then raise exception 'FAIL: النسخة فارغة'; end if;
+  select count(*) into n from public.backup_keys; if n <> 0 then raise exception 'FAIL: الزائر يقرأ جدول المفاتيح'; end if;
+  reset role;
+  perform set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000a3', true); set local role authenticated;
+  select s.last_read_at into st from public.backup_status() s; if st is null then raise exception 'FAIL: لم تُسجَّل آخر قراءة'; end if;
+  reset role;
+  raise notice 'PASS: النسخة الأسبوعية (9 فحوص)';
+end $$;

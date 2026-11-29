@@ -1,0 +1,55 @@
+name: نسخة الخادم الأسبوعية
+
+# 0.20 (قرار 29 نوفمبر 2026): ليلة الجمعة وليلة الاثنين بتوقيت القاهرة يقرأ هذا السير سجلات خادم العائلة ويحفظها مشفّرة
+# في الإصدار «server-backups» (آخر 12 نسخة، وlawhat-server-latest.lmbak أحدثها). القراءة نفسها تمنع توقف الخادم المجاني.
+# السر LAWHAT_BACKUP_KEY: مفتاح ينشئه ولي الأمر في اللوحة (الإعدادات ← النسخة الأسبوعية) ويضعه هنا بنفسه. لا يمر بأي محادثة.
+# بلا السر: نبضة فقط. الملف لا يُقرأ بلا المفتاح؛ وسجل أسماء الأطفال والتسجيلات الصوتية لا تدخله.
+# المفتاح العام وعنوان المشروع ليسا سرّين (يحملهما رابط ربط أجهزة الأطفال)، وسياسات الخادم تحمي البيانات.
+# تنبيه GitHub: السير المجدول في مستودع عام يتوقف بعد 60 يوماً بلا أي التزام في المستودع؛ يُعاد من Actions ← Enable workflow.
+on:
+  schedule:
+    - cron: '17 22 * * 4'   # الخميس 22:17 UTC = منتصف ليلة الجمعة بتوقيت القاهرة
+    - cron: '17 22 * * 0'   # الأحد 22:17 UTC = منتصف ليلة الاثنين
+  workflow_dispatch:
+  # يعمل مرة عند تغيير السكربت أو هذا الملف، للتحقق منهما على الخادم الحقيقي
+  push:
+    branches: [main]
+    paths: ['tools/server_backup.mjs', '.github/workflows/server-backup.yml']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: server-backup
+  cancel-in-progress: false
+
+env:
+  SB_URL: https://ncivlfsueqwfbsjnieio.supabase.co
+  SB_KEY: sb_publishable_bwxPaJ4sliI8XpmRthZgpQ_bICPcHCi
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - name: قراءة الخادم وتشفير النسخة
+        env:
+          LAWHAT_BACKUP_KEY: ${{ secrets.LAWHAT_BACKUP_KEY }}
+        run: node tools/server_backup.mjs
+      - name: نشر النسخة في الإصدار server-backups (آخر 12)
+        if: hashFiles('out/*.lmbak') != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          if ! gh release view server-backups >/dev/null 2>&1; then
+            gh release create server-backups --prerelease --title "نسخ الخادم الأسبوعية (مشفّرة)" \
+              --notes "نسخ مشفّرة من سجلات خادم العائلة. لا تُفتح إلا بمفتاح ولي الأمر، من «استيراد ملف» في لوحة المعلمة. آخر نسخة: lawhat-server-latest.lmbak"
+          fi
+          gh release upload server-backups out/*.lmbak --clobber
+          gh release view server-backups --json assets --jq '.assets[].name' | grep -E '^lawhat-server-[0-9]{4}-[0-9]{2}-[0-9]{2}\.lmbak$' | sort -r | tail -n +13 | while read -r a; do
+            gh release delete-asset server-backups "$a" -y
+          done

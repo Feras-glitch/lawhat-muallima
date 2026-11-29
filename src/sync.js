@@ -218,6 +218,16 @@ const Sync = {
     }
     return new Blob(parts, { type: /^audio\/[a-z0-9.+-]+/.test(String(rec.mime)) ? String(rec.mime).split(';')[0] : 'audio/webm' });
   },
+  /* ===== النسخة الأسبوعية (0.20): ولي الأمر يسجّل بصمة المفتاح ويرى آخر قراءة ===== */
+  async rpcParent(fn, body) {
+    const c = this.cfg(); if (!c || this.role() !== 'parent') throw new Error('هذا لحساب ولي الأمر على الخادم');
+    if (!(await this.refresh())) throw new Error('انتهت الجلسة، أعد الدخول');
+    const r = await fetch(`${c.url}/rest/v1/rpc/${fn}`, { method: 'POST', headers: this.headers(true), body: JSON.stringify(body || {}) });
+    if (!r.ok) throw new Error(r.status === 404 ? 'الخادم لم يُحدَّث بعد: نفّذ SQL الإعداد الجديد' : 'تعذّر الطلب (' + r.status + ')');
+    return r.status === 204 ? null : r.json();
+  },
+  async setBackupKey(key) { await this.rpcParent('set_backup_key', { p_hash: await ServerBackup.tokenHash(key) }); },
+  async backupStatus() { const rows = await this.rpcParent('backup_status'); return Array.isArray(rows) && rows[0] ? rows[0] : null; },
   async approveRecording(rec, send) {
     const c = this.cfg(); if (!c || this.role() !== 'parent') throw new Error('الموافقة لحساب ولي الأمر');
     if (!(await this.refresh())) throw new Error('انتهت الجلسة، أعد الدخول');
@@ -681,5 +691,48 @@ grant execute on function public.recording_begin(text,text,int,int,int,text,date
 grant execute on function public.recording_chunk(text,uuid,int,text) to anon, authenticated;
 grant execute on function public.recording_verdicts(text) to anon, authenticated;
 grant execute on function public.judge_recording(uuid,text,text,text) to authenticated;
+-- ===== 0.20: النسخة الأسبوعية المشفّرة من الخادم =====
+-- المفتاح يُنشأ في لوحة ولي الأمر ويوضع سرّاً في GitHub (LAWHAT_BACKUP_KEY). الخادم يحفظ بصمة رمز مشتق منه فقط
+create table if not exists public.backup_keys (
+  id int primary key default 1 check (id = 1),
+  token_hash text not null check (token_hash ~ '^[0-9a-f]{64}$'),
+  created_at timestamptz not null default now(),
+  last_read_at timestamptz
+);
+alter table public.backup_keys enable row level security;
+create or replace function public.set_backup_key(p_hash text) returns void
+language plpgsql security definer set search_path = '' as $fn$
+begin
+  if (select public.my_role()) is distinct from 'parent' then raise exception 'not allowed' using errcode = '42501'; end if;
+  if p_hash is null or p_hash !~ '^[0-9a-f]{64}$' then raise exception 'bad hash' using errcode = '22023'; end if;
+  insert into public.backup_keys (id, token_hash) values (1, p_hash)
+    on conflict (id) do update set token_hash = excluded.token_hash, created_at = now(), last_read_at = null;
+end $fn$;
+create or replace function public.backup_status() returns table (created_at timestamptz, last_read_at timestamptz)
+language plpgsql stable security definer set search_path = '' as $fn$
+begin
+  if (select public.my_role()) is distinct from 'parent' then raise exception 'not allowed' using errcode = '42501'; end if;
+  return query select k.created_at, k.last_read_at from public.backup_keys k where k.id = 1;
+end $fn$;
+-- يقرؤها سير العمل الأسبوعي صفحةً صفحة بالرمز المشتق من المفتاح. سجل أسماء الأطفال لا يخرج في النسخة
+create or replace function public.backup_events(p_token text, p_after_ts bigint, p_after_id text, p_limit int)
+returns table (id text, ts bigint, day text, by text, child text, type text, dev text, payload jsonb)
+language plpgsql security definer set search_path = '' as $fn$
+begin
+  if p_token is null or not exists (select 1 from public.backup_keys k where k.id = 1
+       and k.token_hash = encode(sha256(convert_to(p_token, 'UTF8')), 'hex')) then
+    raise exception 'bad token' using errcode = '28000';
+  end if;
+  if p_after_ts is null then update public.backup_keys set last_read_at = now() where backup_keys.id = 1; end if;
+  return query select e.id, e.ts, e.day, e.by, e.child, e.type, e.dev, e.payload from public.events e
+    where e.type <> 'names' and (p_after_ts is null or (e.ts, e.id) > (p_after_ts, p_after_id))
+    order by e.ts, e.id limit least(greatest(coalesce(p_limit, 500), 1), 1000);
+end $fn$;
+revoke all on function public.set_backup_key(text) from public, anon;
+revoke all on function public.backup_status() from public, anon;
+revoke all on function public.backup_events(text, bigint, text, int) from public;
+grant execute on function public.set_backup_key(text) to authenticated;
+grant execute on function public.backup_status() to authenticated;
+grant execute on function public.backup_events(text, bigint, text, int) to anon, authenticated;
 -- ثم: Authentication > Users > أنشئ ثلاثة مستخدمين بالبريد وكلمة السر،
 -- ثم في Table Editor > profiles أضف صفاً لكل مستخدم: user_id (من صفحة المستخدم) و role: aya / asst / parent`;

@@ -174,7 +174,79 @@ begin
 };
 
 /* ===== الواجهات ===== */
-function roleName(r) { return ROLES[r] ? ROLES[r].name : (r || 'غير معروف'); }
+function roleName(r) { return ROLES[r] ? ROLES[r].name : r === 'server' ? 'الخادم (النسخة الأسبوعية)' : (r || 'غير معروف'); }
+
+/* ===== النسخة الأسبوعية المشفّرة من الخادم (0.20، قرار 29 نوفمبر) =====
+   سير عمل في GitHub يقرأ سجلات الخادم كل أسبوع بالمفتاح، ويشفّرها به، وينشرها في إصدار «server-backups».
+   المفتاح يُنشأ هنا عند ولي الأمر ويُحفظ عنده وفي أسرار GitHub. الخادم لا يعرفه: يحفظ بصمة رمز مشتق منه.
+   الاستعادة: «استيراد ملف» يقبل الملف المشفّر ويطلب المفتاح، ثم يعرض ما فيه كأي نسخة كاملة */
+const SERVER_BACKUP_ENC = 'lawhat-muallima-server-backup-enc';
+const ServerBackup = {
+  repo: 'https://github.com/Feras-glitch/lawhat-muallima',
+  get latestUrl() { return this.repo + '/releases/download/server-backups/lawhat-server-latest.lmbak'; },
+  get secretsUrl() { return this.repo + '/settings/secrets/actions/new'; },
+  ALPHA: 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789',
+  newKey() { return [...crypto.getRandomValues(new Uint8Array(32))].map(x => this.ALPHA[x & 31]).join('').match(/.{4}/g).join('-'); },
+  norm(k) { return String(k || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); },
+  valid(k) { const n = this.norm(k); return n.length === 32 && [...n].every(ch => this.ALPHA.includes(ch)); },
+  async hex(text) { const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)); return [...new Uint8Array(d)].map(x => x.toString(16).padStart(2, '0')).join(''); },
+  async token(k) { return this.hex('lawhat-backup/server/v1:' + this.norm(k)); },
+  async tokenHash(k) { return this.hex(await this.token(k)); },
+  isEnvelope(j) { return !!j && typeof j === 'object' && j.format === SERVER_BACKUP_ENC; },
+  async decrypt(j, k) {
+    if (j.v !== 1 || j.kdf !== 'PBKDF2-SHA256' || j.alg !== 'AES-256-GCM' || !(j.iter >= 100000 && j.iter <= 5000000)) throw new Error('صيغة نسخة غير معروفة');
+    const b64 = s => Uint8Array.from(atob(String(s)), ch => ch.charCodeAt(0));
+    const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(this.norm(k)), 'PBKDF2', false, ['deriveKey']);
+    const key = await crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt: b64(j.salt), iterations: j.iter }, base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+    let plain; try { plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64(j.iv) }, key, b64(j.data)); } catch (e) { throw new Error('المفتاح غير صحيح، أو الملف تالف'); }
+    return new TextDecoder().decode(plain);
+  },
+};
+/* يفتح ملف النسخة: نسخة عادية كما هي، والمشفّرة بعد كتابة المفتاح */
+async function openBackupText(text, then) {
+  let j; try { j = JSON.parse(text); } catch (e) { throw new Error('ليس ملف نسخة من لوحة المعلمة'); }
+  if (!ServerBackup.isEnvelope(j)) return then(Backup.parse(text));
+  const input = el('input', { type: 'password', dir: 'ltr', autocomplete: 'off', placeholder: 'XXXX-XXXX-…', style: 'width:100%;font-family:monospace' });
+  const err = el('p', { class: 'small', style: 'color:var(--red)' });
+  let bg;
+  const go = el('button', { class: 'primary', onclick: async () => {
+    go.disabled = true; err.textContent = '';
+    try { const p = Backup.parse(await ServerBackup.decrypt(j, input.value)); bg.remove(); then(p); }
+    catch (e) { err.textContent = e.message; go.disabled = false; }
+  } }, 'فتح النسخة');
+  bg = UI.modal('نسخة الخادم المشفّرة', el('div', null,
+    el('p', null, `نسخة أسبوعية من الخادم${j.created ? ' بتاريخ ' + String(j.created).slice(0, 10) : ''}. اكتب مفتاح النسخة الذي أنشأته في الإعدادات وحفظته عندك.`),
+    input, err, go), []);
+}
+function ServerBackupCard() {
+  if (App.role.id !== 'parent') return null;
+  const linked = Sync.role() === 'parent';
+  const status = el('p', { class: 'small' }, linked ? 'جارٍ قراءة الحالة…' : 'يلزم دخول حساب ولي الأمر على الخادم.');
+  if (linked) Sync.backupStatus().then(s => {
+    status.textContent = !s ? 'غير مفعّلة: لم يُنشأ مفتاح بعد.' : `مفعّلة منذ ${String(s.created_at).slice(0, 10)}. ` + (s.last_read_at ? `آخر نسخة قرأت الخادم في ${String(s.last_read_at).slice(0, 16).replace('T', ' ')}.` : 'لم تُقرأ نسخة بعد: تُقرأ أول مرة بعد وضع المفتاح في GitHub، ليلة الجمعة أو الاثنين.');
+  }).catch(e => { status.textContent = e.message; });
+  const make = () => UI.confirm('إنشاء مفتاح جديد للنسخة الأسبوعية؟ إن كان لديك مفتاح سابق توقف عمله في النسخ القادمة، وتبقى النسخ القديمة تُفتح به.', async () => {
+    const key = ServerBackup.newKey();
+    try { await Sync.setBackupKey(key); } catch (e) { UI.toast(e.message); return; }
+    const box = el('textarea', { readonly: true, rows: 2, dir: 'ltr', style: 'width:100%;font-family:monospace;font-size:15px' }, key);
+    UI.modal('مفتاح النسخة الأسبوعية', el('div', null,
+      el('p', null, 'هذا المفتاح لا يُعرض مرة أخرى، ولا يعرفه الخادم. بدونه لا تُفتح النسخ.'),
+      box,
+      el('button', { class: 'primary', onclick: async () => { try { await navigator.clipboard.writeText(key); UI.toast('نُسخ المفتاح'); } catch (e) { box.select(); UI.toast('حدّد النص وانسخه يدوياً'); } } }, 'نسخ المفتاح'),
+      el('ol', { class: 'small' },
+        el('li', null, 'احفظه في مدير كلمات المرور أو في مكان آمن عندك.'),
+        el('li', null, 'افتح أسرار المستودع في GitHub ← «New repository secret». الاسم: ', el('b', { dir: 'ltr' }, 'LAWHAT_BACKUP_KEY'), '، والقيمة: المفتاح. ثم «Add secret».'),
+        el('li', null, 'أول نسخة تُصنع ليلة الجمعة أو الاثنين القادمين، أو فوراً من Actions ← «نسخة الخادم الأسبوعية» ← Run workflow.')),
+      el('button', { class: 'ghost', onclick: () => AppShell.openExternal(ServerBackup.secretsUrl) }, 'فتح أسرار المستودع')), []);
+    UI.rerender();
+  });
+  return el('div', { class: 'card', id: 'server-backup' }, el('h2', null, 'النسخة الأسبوعية من الخادم'),
+    el('p', { class: 'small muted' }, 'كل ليلة جمعة واثنين يقرأ GitHub سجلات الخادم ويحفظها مشفّرة بمفتاحك، وتبقى آخر 12 نسخة. سجل أسماء الأطفال لا يدخلها، ولا التسجيلات الصوتية. القراءة نفسها تمنع توقف الخادم المجاني في الإجازات. للاستعادة: نزّل الملف، ثم «استيراد ملف» هنا، واكتب المفتاح.'),
+    status,
+    el('div', { class: 'btns' },
+      linked ? el('button', { onclick: make }, 'إنشاء مفتاح النسخة') : null,
+      el('button', { class: 'ghost', onclick: () => AppShell.openExternal(ServerBackup.latestUrl) }, 'تنزيل آخر نسخة')));
+}
 
 /* ===== تحديث تطبيق أندرويد: فحص آخر إصدار منشور على GitHub مرة في اليوم (داخل التطبيق فقط)، والتنزيل يفتح المتصفح.
    تثبيت التحديث فوق التطبيق يحتفظ بالبيانات (التوقيع نفسه)؛ إلغاء التثبيت يمحوها ===== */
@@ -219,11 +291,10 @@ function BackupReminder() {
 
 function BackupCard() {
   const lb = Store.settings.lastBackup;
-  const fileIn = el('input', { type: 'file', accept: '.json,application/json' });
+  const fileIn = el('input', { type: 'file', accept: '.json,.lmbak,application/json,application/octet-stream' });
   fileIn.addEventListener('change', async () => {
     const f = fileIn.files[0]; if (!f) return;
-    let p; try { p = Backup.parse(await f.text()); } catch (e) { UI.modal('لم يُقرأ الملف', el('p', null, e.message)); return; } finally { fileIn.value = ''; }
-    ImportDialog(p);
+    try { await openBackupText(await f.text(), p => ImportDialog(p)); } catch (e) { UI.modal('لم يُقرأ الملف', el('p', null, e.message)); } finally { fileIn.value = ''; }
   });
   const persistLine = el('p', { class: 'small muted' }, Persist.text());
   Persist.check().then(() => { persistLine.textContent = Persist.text(); });

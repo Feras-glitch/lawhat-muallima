@@ -148,6 +148,7 @@ Views.settings = function () {
   }
   // النسخ الاحتياطي والاستعادة
   wrap.append(BackupCard());
+  { const sb = ServerBackupCard(); if (sb) wrap.append(sb); }
   const appCard = AppCard(); if (appCard) wrap.append(appCard);
   if (App.role.id === 'parent') adv.append(AdminRestoreCard());
   // محاكاة الوقت
