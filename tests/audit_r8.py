@@ -106,7 +106,8 @@ async def main():
         r = await pg.evaluate("async()=>{Store.add({type:'note',text:'A'});await Store.durable();let cb;AppShell.saveFile=(name,mime,text,onSaved)=>{window.backupText=text;cb=onSaved;};Backup.download();await new Promise(r=>setTimeout(r,30));Store.add({type:'note',text:'B'});await Store.durable();await new Promise(r=>setTimeout(r,30));cb();const lb=Store.settings.lastBackup;const now=Date.now;Date.now=()=>lb.at+8*86400000;const overdue=Backup.overdue();Date.now=now;return {inBackup:JSON.parse(window.backupText).events.map(x=>x.text),overdue,snapBefore:lb.snap<lb.at};}")
         ok('سجل وصل أثناء نافذة حفظ الملف يبقى معروفاً أنه خارج النسخة: التذكير يظهر بعد 8 أيام', r == {'inBackup': ['A'], 'overdue': 8, 'snapBefore': True}, r)
         pg = await fresh()
-        r = await pg.evaluate("async()=>{Store.add({type:'note',text:'A'});await Store.durable();let cb;AppShell.saveFile=(n,m,t,onSaved)=>{cb=onSaved;};Backup.download();await new Promise(r=>setTimeout(r,30));cb();const lb=Store.settings.lastBackup;const now=Date.now;Date.now=()=>lb.at+8*86400000;const overdue=Backup.overdue();Date.now=now;return overdue;}")
+        r = await pg.evaluate("async()=>{Store.add({type:'note',text:'A'});await Store.durable();await new Promise(r=>setTimeout(r,5));let cb;AppShell.saveFile=(n,m,t,onSaved)=>{cb=onSaved;};Backup.download();await new Promise(r=>setTimeout(r,30));cb();const lb=Store.settings.lastBackup;const now=Date.now;Date.now=()=>lb.at+8*86400000;const overdue=Backup.overdue();Date.now=now;return overdue;}")
+        # انتظار 5 مللي ثانية: على جهاز سريع يقع وصول السجل واللقطة في المللي ثانية نفسها (فشل CI في 0.22)
         ok('بلا سجلات بعد اللقطة: لا تذكير كاذب', r is None, r)
 
         # ===== 0.16.3: LM0162-01..03 =====
