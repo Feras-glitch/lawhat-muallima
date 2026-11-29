@@ -82,6 +82,7 @@ Views.now = function () {
   if (setup) wrap.append(setup);
   /* التنبيهات وبطاقات التسليم تحت الجلسة الحالية مباشرة (0.16)، لا في آخر الشاشة */
   wrap.append(HandoffsCard());
+  { const rc = RecordingsCard(); if (rc) wrap.append(rc); }
   wrap.append(AlertsCard());
   wrap.append(DayList(list, true));
   if (App.role.id !== 'parent' && d.getDay() !== 5) wrap.append(el('div', { class: 'card' }, el('div', { class: 'row between' }, el('h2', { style: 'margin:0' }, 'يوم غير عادي؟'), el('button', { class: 'ghost small', onclick: () => cancelModal() }, 'إلغاء جلسات اليوم بسبب'))));
@@ -89,6 +90,52 @@ Views.now = function () {
   if (!Sync.cfg()) { const due = BackupReminder(); if (due) wrap.append(due); } /* في الوضع المحلي الجهاز هو النسخة الوحيدة */
   return wrap;
 };
+
+/* ===== تسجيلات الأطفال من رفيق القرآن (0.19، قرار 29 نوفمبر) =====
+   الطفل يرسل تسجيلاً بزر؛ ولي الأمر يستمع ويرسله إلى المعلمتين أو يحذفه؛ آية أو المساعدة تحكم، فيعود الحكم إلى جهاز الطفل.
+   الصوت على الخادم حتى الحكم فقط، ويبقى على جهاز الطفل */
+const REC_LABELS = { 'by-heart|correct': 'صحيحة من حفظه', 'by-heart|mistakes': 'من حفظه مع أخطاء', 'by-heart|unchecked': 'من حفظه', 'little-help': 'بمساعدة قليلة', again: 'تُعاد', declined: 'لم يُرسل', expired: 'انتهت مدته بلا حكم', pending: 'عند المعلمة', awaiting: 'ينتظر ولي الأمر' };
+const REC_VERDICTS = [['by-heart', 'correct', 'صحيحة من حفظه'], ['by-heart', 'mistakes', 'من حفظه مع أخطاء'], ['little-help', null, 'بمساعدة قليلة'], ['again', null, 'تُعاد']];
+const recLabel = r => REC_LABELS[r.status === 'by-heart' ? 'by-heart|' + r.recitation : r.status] || r.status;
+const recWhat = r => `${childName(r.child)} · ${SURAH_NAMES[r.surah - 1] || ''} ${r.from_ayah === r.to_ayah ? r.from_ayah : r.from_ayah + '–' + r.to_ayah}`;
+const recDay = r => { const d = new Date(String(r.day) + 'T12:00:00'); return isNaN(d) ? '' : `${DAY_NAMES[d.getDay()]} ${String(r.day).slice(5).split('-').reverse().join('/')}`; };
+const recAudio = {};
+function RecordingsCard() {
+  const role = App.role.id;
+  if (!Sync.cfg() || Sync.role() !== role || !['aya', 'asst', 'parent'].includes(role)) return null;
+  const all = Sync.recordings || [];
+  const waiting = all.filter(r => r.status === (role === 'parent' ? 'awaiting' : 'pending'));
+  const recent = all.filter(r => !waiting.includes(r) && r.status !== 'awaiting' && Date.now() - Date.parse(r.judged_at || r.created_at) < 3 * 864e5).slice(0, 5);
+  if (!waiting.length && !recent.length) return null;
+  const busy = async (btn, fn) => { btn.disabled = true; try { await fn(); } catch (e) { UI.toast(e.message); btn.disabled = false; return; } UI.rerender(); };
+  const player = r => {
+    if (recAudio[r.id]) return recAudio[r.id]; // العنصر نفسه، فلا يضيع موضع الاستماع عند إعادة رسم الشاشة
+    const b = el('button', { class: 'ghost small' }, role === 'parent' ? 'استمع' : 'استمعي');
+    b.onclick = () => { b.textContent = 'يُنزَّل…'; busy(b, async () => { recAudio[r.id] = el('audio', { controls: true, src: URL.createObjectURL(await Sync.recordingAudio(r)), style: 'width:100%;margin-top:6px' }); }); };
+    return b;
+  };
+  const item = r => {
+    const box = el('div', { style: 'border-top:1px solid var(--line);padding:8px 0' }, el('div', { class: 'row between' }, el('b', null, recWhat(r)), el('span', { class: 'muted small' }, recDay(r))), player(r));
+    if (role === 'parent') {
+      const send = el('button', { class: 'primary small' }, 'أرسله للمعلمة'), drop = el('button', { class: 'ghost small' }, 'احذفه');
+      send.onclick = () => busy(send, () => Sync.approveRecording(r, true));
+      drop.onclick = () => UI.confirm(`حذف تسجيل ${recWhat(r)}؟ لا يصل إلى المعلمة، ويبقى على جهاز الطفل.`, () => busy(drop, () => Sync.approveRecording(r, false)));
+      box.append(el('div', { class: 'btns', style: 'margin-top:6px' }, send, drop));
+    } else {
+      const note = el('input', { type: 'text', maxlength: 300, placeholder: 'ملاحظة للطفل (اختيارية)', style: 'width:100%;margin-top:6px' });
+      box.append(note, el('div', { class: 'btns', style: 'margin-top:6px' }, REC_VERDICTS.map(([v, rc, label]) => { const b = el('button', { class: v === 'again' ? 'ghost small' : 'small' }, label); b.onclick = () => busy(b, async () => { await Sync.judgeRecording(r, v, rc, note.value.trim()); UI.toast(`حُفظ الحكم: ${label}`); }); return b; })));
+    }
+    return box;
+  };
+  const card = el('div', { class: 'card', id: 'recordings-card' },
+    el('div', { class: 'row between' }, el('h2', { style: 'margin:0' }, role === 'parent' ? `تسجيلات تنتظر موافقتك (${waiting.length})` : `تسجيلات الأطفال (${waiting.length} تنتظر الحكم)`),
+      el('button', { class: 'ghost small', onclick: e => busy(e.target, () => Sync.pullRecordings(Sync.cfg())) }, 'تحديث')),
+    el('p', { class: 'small muted' }, role === 'parent' ? 'أرسلها الأطفال من رفيق القرآن. لا تراها المعلمتان حتى ترسلها. الصوت يُحذف من الخادم بعد الحكم.' : 'أرسلها الأطفال من رفيق القرآن ووافق عليها ولي الأمر. الحكم يصل إلى جهاز الطفل، والصوت يُحذف من الخادم بعده.'));
+  if (role === 'parent' && waiting.length > 1) { const all2 = el('button', { class: 'small' }, `أرسل الكل (${waiting.length})`); all2.onclick = () => busy(all2, async () => { for (const r of waiting) await Sync.approveRecording(r, true); }); card.append(all2); }
+  waiting.forEach(r => card.append(item(r)));
+  if (recent.length) card.append(el('div', { class: 'small muted', style: 'border-top:1px solid var(--line);padding-top:6px' }, 'آخر ما حدث:'), ...recent.map(r => el('div', { class: 'small' }, `${recWhat(r)} · ${recLabel(r)}${r.judged_by ? ' · ' + (r.judged_by === 'aya' ? 'آية' : 'المساعدة') : ''}${r.note ? ' · «' + r.note + '»' : ''}`)));
+  return card;
+}
 
 Views.today = function () {
   const d = App.now(); const list = sessionsFor(App.role.id, d);

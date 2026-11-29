@@ -138,12 +138,15 @@ const Sync = {
       }
       if (this.lastIds && this.lastIds.sid === c.id) this.writeReport(c);
       await this.pushPassages(c);
+      await this.pullRecordings(c);
       this.guard(c);
       const rejN = st.rejected.length;
       this.lastOk = Date.now();
       this.lastError = this.incomplete ? 'المزامنة لم تكتمل بعد (دفعة كبيرة)؛ تُستكمل تلقائياً' : rejN ? `${rejN} سجل مرفوض بانتظار المعالجة (الإعدادات ← المرفوضات)` : null;
       Store.saveSettings();
-      if (n) UI.rerender();
+      const playing = [...document.querySelectorAll('audio')].some(a => !a.paused);
+      if (n || (this.recChanged && ['now', 'dash'].includes(App.view) && !playing)) UI.rerender();
+      this.recChanged = false;
     } catch (err) { this.lastError = err.message; }
     finally { this.busy = false; UI.renderStatus(); }
   },
@@ -181,6 +184,53 @@ const Sync = {
     const pretty = code.match(/.{4}/g).join('-');
     const link = 'rq1.' + btoa(JSON.stringify({ u: c.url, k: c.key, c: code })).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
     return { code: pretty, link };
+  },
+
+  /* ===== تسجيلات الأطفال من رفيق القرآن (0.19) =====
+     القائمة بلا صوت تُقرأ بعد كل مزامنة؛ الصوت يُنزَّل عند «استمعي» قطعةً قطعة؛ الحكم لآية والمساعدة، والخادم يحذف الصوت بعده */
+  recordings: [], recError: null, recAt: 0, recChanged: false,
+  async pullRecordings(c) {
+    try {
+      if (!['aya', 'asst', 'parent'].includes(this.role())) return;
+      const r = await fetch(`${c.url}/rest/v1/recordings?select=id,child,surah,from_ayah,to_ayah,kind,day,mime,bytes,chunks,status,recitation,note,judged_by,judged_at,created_at&order=created_at.desc&limit=60`, { headers: this.headers() });
+      if (!r.ok) { this.recError = r.status; return; }
+      const rows = await r.json();
+      if (this.sid() !== c.id || !Array.isArray(rows)) return;
+      const sig = x => x.map(y => y.id + y.status).join();
+      const before = sig(this.recordings);
+      this.recordings = rows.filter(x => x && /^[0-9a-f-]{36}$/.test(String(x.id)) && /^c[1-3]$/.test(String(x.child)) && Number.isInteger(x.surah) && Number.isInteger(x.chunks));
+      this.recAt = Date.now(); this.recError = null;
+      this.recChanged = sig(this.recordings) !== before;
+    } catch (e) { this.recError = 'net'; }
+  },
+  async recordingAudio(rec) {
+    const c = this.cfg(); if (!c) throw new Error('لم يُضبط الخادم');
+    if (!(await this.refresh())) throw new Error('انتهت الجلسة، أعيدي الدخول');
+    const parts = [];
+    for (let i = 0; i < rec.chunks; i++) {
+      const r = await fetch(`${c.url}/rest/v1/recording_chunks?recording_id=eq.${rec.id}&idx=eq.${i}&select=data`, { headers: this.headers() });
+      if (!r.ok) throw new Error('تعذّر تنزيل التسجيل (' + r.status + ')');
+      const j = await r.json(); const hex = j && j[0] && j[0].data;
+      if (typeof hex !== 'string' || !/^\\x([0-9a-f]{2})+$/.test(hex)) throw new Error('الصوت لم يعد على الخادم');
+      const u = new Uint8Array((hex.length - 2) / 2);
+      for (let k = 0; k < u.length; k++) u[k] = parseInt(hex.substr(2 + k * 2, 2), 16);
+      parts.push(u);
+    }
+    return new Blob(parts, { type: /^audio\/[a-z0-9.+-]+/.test(String(rec.mime)) ? String(rec.mime).split(';')[0] : 'audio/webm' });
+  },
+  async approveRecording(rec, send) {
+    const c = this.cfg(); if (!c || this.role() !== 'parent') throw new Error('الموافقة لحساب ولي الأمر');
+    if (!(await this.refresh())) throw new Error('انتهت الجلسة، أعد الدخول');
+    const r = await fetch(`${c.url}/rest/v1/rpc/approve_recording`, { method: 'POST', headers: this.headers(true), body: JSON.stringify({ p_id: rec.id, p_send: !!send }) });
+    if (!r.ok) throw new Error(r.status === 404 ? 'الخادم لم يُحدَّث بعد: نفّذ SQL الإعداد الجديد' : 'تعذّر الحفظ (' + r.status + ')');
+    rec.status = send ? 'pending' : 'declined';
+  },
+  async judgeRecording(rec, verdict, recitation, note) {
+    const c = this.cfg(); if (!c || !['aya', 'asst'].includes(this.role())) throw new Error('الحكم لآية والمساعدة');
+    if (!(await this.refresh())) throw new Error('انتهت الجلسة، أعيدي الدخول');
+    const r = await fetch(`${c.url}/rest/v1/rpc/judge_recording`, { method: 'POST', headers: this.headers(true), body: JSON.stringify({ p_id: rec.id, p_verdict: verdict, p_recitation: recitation || null, p_note: note || null }) });
+    if (!r.ok) throw new Error(r.status === 404 ? 'الخادم لم يُحدَّث بعد: نفّذ SQL الإعداد الجديد' : 'تعذّر حفظ الحكم (' + r.status + ')');
+    Object.assign(rec, { status: verdict, recitation: recitation || null, note: note || null, judged_by: this.role(), judged_at: new Date().toISOString() });
   },
 
   /* ===== الرفع: سجلات الدور الحالي التي ليست على هذا الخادم؛ العادية أولاً ثم التراجعات، بدفعات ===== */
@@ -478,5 +528,155 @@ grant execute on function public.create_device_code(text) to authenticated;
 grant execute on function public.revoke_device_code(text) to authenticated;
 revoke all on function public.passage_for_device(text) from public;
 grant execute on function public.passage_for_device(text) to anon, authenticated;
+-- ===== 0.19: تسجيلات الأطفال عبر الخادم =====
+-- الطفل يرسل تسجيلاً بزر من رفيق القرآن؛ يوافق عليه ولي الأمر؛ تحكم عليه آية أو المساعدة؛ يعود الحكم إلى جهازه. الصوت يُحذف عند الحكم أو بعد 14 يوماً بلا حكم.
+-- رمز الجهاز يرفع تسجيلات طفله فقط ويقرأ أحكامها، ولا يرى غيرها
+create table if not exists public.recordings (
+  id uuid primary key default gen_random_uuid(),
+  child text not null check (child in ('c1','c2','c3')),
+  client_id text not null check (client_id ~ '^[A-Za-z0-9_-]{8,100}$'),
+  surah int not null check (surah between 1 and 114),
+  from_ayah int not null check (from_ayah between 1 and 286),
+  to_ayah int not null check (to_ayah between 1 and 286 and to_ayah >= from_ayah),
+  kind text not null check (kind in ('memorization','revision','reading')),
+  day date not null,
+  mime text not null check (mime ~ '^audio/[a-z0-9.+-]{1,40}(;[ a-z0-9=.,_+-]{0,60})?$'),
+  bytes int not null check (bytes between 1 and 12582912),
+  chunks int not null check (chunks between 1 and 24),
+  status text not null default 'uploading',
+  recitation text check (recitation in ('correct','mistakes','unchecked')),
+  note text check (length(note) <= 300),
+  judged_by text check (judged_by in ('aya','asst')),
+  judged_at timestamptz,
+  created_at timestamptz not null default now(),
+  unique (child, client_id),
+  check ((status = 'by-heart') = (recitation is not null))
+);
+alter table public.recordings drop constraint if exists recordings_status_check;
+alter table public.recordings add constraint recordings_status_check
+  check (status in ('uploading','awaiting','declined','pending','by-heart','little-help','again','expired'));
+create table if not exists public.recording_chunks (
+  recording_id uuid not null references public.recordings(id) on delete cascade,
+  idx int not null check (idx between 0 and 23),
+  data bytea not null check (octet_length(data) between 1 and 524288),
+  primary key (recording_id, idx)
+);
+alter table public.recordings enable row level security;
+alter table public.recording_chunks enable row level security;
+drop policy if exists recordings_read_family on public.recordings;
+drop policy if exists recording_chunks_read_family on public.recording_chunks;
+-- المعلمتان لا تريان تسجيلاً قبل موافقة ولي الأمر؛ ولي الأمر يسمع ما ينتظره وما أرسله
+create policy recordings_read_family on public.recordings for select to authenticated
+  using (((select public.my_role()) in ('aya','asst') and status not in ('uploading','awaiting','declined'))
+      or ((select public.my_role()) = 'parent' and status <> 'uploading'));
+create policy recording_chunks_read_family on public.recording_chunks for select to authenticated
+  using (exists (select 1 from public.recordings r where r.id = recording_id and (
+           ((select public.my_role()) in ('aya','asst') and r.status = 'pending')
+        or ((select public.my_role()) = 'parent' and r.status in ('awaiting','pending')))));
+create or replace function public.device_child(p_code text) returns text
+language sql stable security definer set search_path = '' as $fn$
+  select d.child from public.device_codes d
+  where d.code_hash = encode(sha256(convert_to(upper(replace(coalesce(p_code,''), '-', '')), 'UTF8')), 'hex') and d.revoked_at is null
+$fn$;
+revoke all on function public.device_child(text) from public, anon, authenticated;
+create or replace function public.recordings_cleanup() returns void
+language sql security definer set search_path = '' as $fn$
+  delete from public.recordings where status = 'uploading' and created_at < now() - interval '1 day';
+  delete from public.recording_chunks c using public.recordings r
+    where c.recording_id = r.id and r.status in ('awaiting','pending') and r.created_at < now() - interval '14 days';
+  update public.recordings set status = 'expired' where status in ('awaiting','pending') and created_at < now() - interval '14 days';
+  delete from public.recordings where created_at < now() - interval '60 days';
+$fn$;
+revoke all on function public.recordings_cleanup() from public, anon, authenticated;
+create or replace function public.recording_begin(p_code text, p_client_id text, p_surah int, p_from int, p_to int, p_kind text, p_day date,
+                                       p_mime text, p_bytes int, p_chunks int)
+returns table (id uuid, status text, have int[])
+language plpgsql security definer set search_path = '' as $fn$
+declare c text; r public.recordings%rowtype;
+begin
+  c := public.device_child(p_code);
+  if c is null then raise exception 'bad code' using errcode = '28000'; end if;
+  perform public.recordings_cleanup();
+  select * into r from public.recordings x where x.child = c and x.client_id = p_client_id;
+  if not found then
+    if (select count(*) from public.recordings x where x.child = c and x.created_at > now() - interval '1 day') >= 10 then
+      raise exception 'daily limit' using errcode = '53400'; end if;
+    if (select count(*) from public.recordings x where x.child = c and x.status in ('uploading','pending')) >= 30 then
+      raise exception 'pending limit' using errcode = '53400'; end if;
+    if p_bytes is null or p_chunks is null or p_chunks <> ceil(p_bytes / 524288.0)::int then
+      raise exception 'bad size' using errcode = '22023'; end if;
+    insert into public.recordings (child, client_id, surah, from_ayah, to_ayah, kind, day, mime, bytes, chunks)
+      values (c, p_client_id, p_surah, p_from, p_to, p_kind, p_day, p_mime, p_bytes, p_chunks) returning * into r;
+  end if;
+  return query select r.id, r.status, coalesce((select array_agg(k.idx order by k.idx) from public.recording_chunks k where k.recording_id = r.id), '{}');
+end $fn$;
+create or replace function public.recording_chunk(p_code text, p_id uuid, p_idx int, p_data text) returns text
+language plpgsql security definer set search_path = '' as $fn$
+declare c text; r public.recordings%rowtype; b bytea; n int; total bigint;
+begin
+  c := public.device_child(p_code);
+  if c is null then raise exception 'bad code' using errcode = '28000'; end if;
+  select * into r from public.recordings x where x.id = p_id and x.child = c for update;
+  if not found then raise exception 'no recording' using errcode = '22023'; end if;
+  if r.status <> 'uploading' then return r.status; end if;
+  if p_idx < 0 or p_idx >= r.chunks then raise exception 'bad index' using errcode = '22023'; end if;
+  b := decode(p_data, 'base64');
+  if octet_length(b) = 0 or octet_length(b) > 524288 or (p_idx < r.chunks - 1 and octet_length(b) <> 524288) then
+    raise exception 'bad chunk' using errcode = '22023'; end if;
+  insert into public.recording_chunks (recording_id, idx, data) values (r.id, p_idx, b) on conflict do nothing;
+  select count(*), coalesce(sum(octet_length(k.data)), 0) into n, total from public.recording_chunks k where k.recording_id = r.id;
+  if n = r.chunks then
+    if total <> r.bytes then
+      delete from public.recording_chunks where recording_id = r.id;
+      raise exception 'size mismatch' using errcode = '22023';
+    end if;
+    update public.recordings set status = 'awaiting' where id = r.id;
+    return 'awaiting';
+  end if;
+  return 'uploading';
+end $fn$;
+create or replace function public.judge_recording(p_id uuid, p_verdict text, p_recitation text, p_note text) returns void
+language plpgsql security definer set search_path = '' as $fn$
+declare me text;
+begin
+  me := (select public.my_role());
+  if me is null or me not in ('aya','asst') then raise exception 'not allowed' using errcode = '42501'; end if;
+  if p_verdict not in ('by-heart','little-help','again') then raise exception 'bad verdict' using errcode = '22023'; end if;
+  if (p_verdict = 'by-heart') <> (p_recitation is not null) or (p_recitation is not null and p_recitation not in ('correct','mistakes','unchecked')) then
+    raise exception 'bad recitation' using errcode = '22023'; end if;
+  update public.recordings set status = p_verdict, recitation = p_recitation, note = nullif(left(coalesce(p_note, ''), 300), ''),
+    judged_by = me, judged_at = now()
+    where id = p_id and status in ('pending','by-heart','little-help','again');
+  if not found then raise exception 'not judgeable' using errcode = '22023'; end if;
+  delete from public.recording_chunks where recording_id = p_id;
+  perform public.recordings_cleanup();
+end $fn$;
+create or replace function public.recording_verdicts(p_code text)
+returns table (client_id text, status text, recitation text, note text, judged_by text, judged_at timestamptz)
+language sql stable security definer set search_path = '' as $fn$
+  select r.client_id, r.status, r.recitation, r.note, r.judged_by, r.judged_at
+  from public.recordings r
+  where r.child = public.device_child(p_code) and r.status not in ('uploading')
+  order by r.created_at desc limit 100
+$fn$;
+-- ولي الأمر يرسل التسجيل إلى المعلمتين، أو يرفضه فيبقى سطراً بلا صوت (لا يُعاد رفعه)
+create or replace function public.approve_recording(p_id uuid, p_send boolean) returns void
+language plpgsql security definer set search_path = '' as $fn$
+begin
+  if (select public.my_role()) is distinct from 'parent' then raise exception 'not allowed' using errcode = '42501'; end if;
+  update public.recordings set status = case when p_send then 'pending' else 'declined' end where id = p_id and status = 'awaiting';
+  if not found then raise exception 'not awaiting' using errcode = '22023'; end if;
+  if not p_send then delete from public.recording_chunks where recording_id = p_id; end if;
+end $fn$;
+revoke all on function public.approve_recording(uuid, boolean) from public, anon;
+grant execute on function public.approve_recording(uuid, boolean) to authenticated;
+revoke all on function public.recording_begin(text,text,int,int,int,text,date,text,int,int) from public;
+revoke all on function public.recording_chunk(text,uuid,int,text) from public;
+revoke all on function public.recording_verdicts(text) from public;
+revoke all on function public.judge_recording(uuid,text,text,text) from public, anon;
+grant execute on function public.recording_begin(text,text,int,int,int,text,date,text,int,int) to anon, authenticated;
+grant execute on function public.recording_chunk(text,uuid,int,text) to anon, authenticated;
+grant execute on function public.recording_verdicts(text) to anon, authenticated;
+grant execute on function public.judge_recording(uuid,text,text,text) to authenticated;
 -- ثم: Authentication > Users > أنشئ ثلاثة مستخدمين بالبريد وكلمة السر،
 -- ثم في Table Editor > profiles أضف صفاً لكل مستخدم: user_id (من صفحة المستخدم) و role: aya / asst / parent`;

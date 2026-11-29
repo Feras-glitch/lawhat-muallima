@@ -144,3 +144,51 @@ begin
   reset role;
   raise notice 'PASS: مقطع اليوم ورموز الأجهزة (13 فحصاً)';
 end $$;
+
+-- ===== 0.19: تسجيلات الأطفال (الطفل يرسل، ولي الأمر يوافق، آية أو المساعدة تحكم) =====
+grant select, insert, update, delete on public.recordings, public.recording_chunks to authenticated, anon;
+do $$
+declare code text; code1 text; rid uuid; rid2 uuid; st text; n int; small text := encode(decode(repeat('ab', 100), 'hex'), 'base64'); big text := encode(decode(repeat('cd', 524288), 'hex'), 'base64');
+begin
+  perform set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000a3', true); set local role authenticated;
+  code := public.create_device_code('c3'); code1 := public.create_device_code('c1');
+  reset role;
+  perform set_config('request.jwt.claim.sub', '', true); set local role anon;
+  select x.id, x.status into rid, st from public.recording_begin(code, 'sub_test_0001', 86, 1, 9, 'memorization', current_date, 'audio/webm', 524388, 2) x;
+  if st <> 'uploading' then raise exception 'FAIL: بداية الرفع %', st; end if;
+  select x.id into rid2 from public.recording_begin(code, 'sub_test_0001', 86, 1, 9, 'memorization', current_date, 'audio/webm', 524388, 2) x;
+  if rid2 <> rid then raise exception 'FAIL: إعادة البدء أنشأت تسجيلاً ثانياً'; end if;
+  begin perform public.recording_chunk(code, rid, 0, small); raise exception 'FAIL: قُبلت قطعة وسطى ناقصة'; exception when sqlstate '22023' then null; end;
+  st := public.recording_chunk(code, rid, 1, small); if st <> 'uploading' then raise exception 'FAIL: اكتمل قبل أوانه'; end if;
+  st := public.recording_chunk(code, rid, 0, big); if st <> 'awaiting' then raise exception 'FAIL: بعد اكتمال الرفع %', st; end if;
+  begin perform public.recording_chunk(code1, rid, 0, small); raise exception 'FAIL: رمز طفل آخر وصل إلى التسجيل'; exception when sqlstate '22023' then null; end;
+  select count(*) into n from public.recording_verdicts(code1); if n <> 0 then raise exception 'FAIL: رمز طفل آخر قرأ الأحكام'; end if;
+  begin perform * from public.recording_begin('AAAAAAAAAAAAAAAA', 'sub_test_0002', 86, 1, 9, 'memorization', current_date, 'audio/webm', 1, 1); raise exception 'FAIL: رمز خاطئ رفع'; exception when sqlstate '28000' then null; end;
+  begin perform * from public.recording_begin(code, 'sub_test_0003', 86, 1, 9, 'memorization', current_date, 'audio/webm', 600000, 1); raise exception 'FAIL: قُبل حجم لا يطابق عدد القطع'; exception when sqlstate '22023' then null; end;
+  select count(*) into n from public.recordings; if n <> 0 then raise exception 'FAIL: الجهاز يقرأ جدول التسجيلات'; end if;
+  perform public.t_deny('الجهاز لا يحكم', format('select public.judge_recording(%L, %L, null, null)', rid, 'again'));
+  perform public.t_deny('الجهاز لا يوافق', format('select public.approve_recording(%L, true)', rid));
+  reset role;
+  perform set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000a1', true); set local role authenticated;
+  select count(*) into n from public.recordings; if n <> 0 then raise exception 'FAIL: آية رأت تسجيلاً قبل موافقة ولي الأمر'; end if;
+  select count(*) into n from public.recording_chunks; if n <> 0 then raise exception 'FAIL: آية سمعت تسجيلاً قبل موافقة ولي الأمر'; end if;
+  perform public.t_deny('آية لا توافق', format('select public.approve_recording(%L, true)', rid));
+  perform public.t_zero('آية لا تعدّل التسجيلات مباشرة', $q$update public.recordings set status = 'pending'$q$);
+  reset role;
+  perform set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000a3', true); set local role authenticated;
+  select count(*) into n from public.recording_chunks where recording_id = rid; if n <> 2 then raise exception 'FAIL: ولي الأمر لا يسمع ما ينتظره'; end if;
+  perform public.t_deny('ولي الأمر لا يحكم', format('select public.judge_recording(%L, %L, null, null)', rid, 'again'));
+  perform public.approve_recording(rid, true);
+  reset role;
+  perform set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000a2', true); set local role authenticated;
+  select count(*) into n from public.recording_chunks where recording_id = rid; if n <> 2 then raise exception 'FAIL: المساعدة لا تسمع ما وافق عليه ولي الأمر'; end if;
+  begin perform public.judge_recording(rid, 'by-heart', null, null); raise exception 'FAIL: «من حفظه» بلا تقدير التلاوة'; exception when sqlstate '22023' then null; end;
+  perform public.judge_recording(rid, 'by-heart', 'correct', 'ممتاز');
+  select count(*) into n from public.recording_chunks; if n <> 0 then raise exception 'FAIL: الصوت باقٍ بعد الحكم'; end if;
+  reset role;
+  set local role anon;
+  select x.status || '/' || x.recitation || '/' || x.judged_by into st from public.recording_verdicts(code) x;
+  if st <> 'by-heart/correct/asst' then raise exception 'FAIL: الحكم عند الجهاز %', st; end if;
+  reset role;
+  raise notice 'PASS: تسجيلات الأطفال (20 فحصاً)';
+end $$;
