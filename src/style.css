@@ -149,3 +149,15 @@ button.opennow{border-color:var(--brand)}
   body.insession .sessionwrap>.card:first-child{grid-column:1/-1}
   body.insession .sessionwrap>.card:last-child{position:sticky;top:76px}
 }
+/* 0.21: التفسير */
+.tf{margin:6px 0}
+.tf-d{border:1px solid var(--line);border-radius:10px;padding:6px 10px;margin:6px 0;background:#fffdf7}
+.tf-d>summary{cursor:pointer;font-weight:600;color:var(--brand)}
+.tf-body{font-size:16px;line-height:1.9}
+.tf-maq{background:#f6f1e3;border-radius:8px;padding:6px 10px;margin:6px 0}
+.tf-v{margin:6px 0}
+.tf-n{display:inline-block;min-width:26px;height:26px;line-height:24px;text-align:center;border:2px solid var(--brand);border-radius:50%;font-size:12px;margin-left:6px;color:var(--brand)}
+.tf-intro{font-style:italic;color:#7a7365;margin:6px 0}
+mark.tf-w{background:none;color:#c0392b;font-weight:700}
+.tf-fw{margin-top:8px}
+.tf-grid{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 12px}

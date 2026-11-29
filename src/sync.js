@@ -139,6 +139,7 @@ const Sync = {
       if (this.lastIds && this.lastIds.sid === c.id) this.writeReport(c);
       await this.pushPassages(c);
       await this.pullRecordings(c);
+      await this.pullTafsirKey(c);
       this.guard(c);
       const rejN = st.rejected.length;
       this.lastOk = Date.now();
@@ -228,6 +229,16 @@ const Sync = {
   },
   async setBackupKey(key) { await this.rpcParent('set_backup_key', { p_hash: await ServerBackup.tokenHash(key) }); },
   async backupStatus() { const rows = await this.rpcParent('backup_status'); return Array.isArray(rows) && rows[0] ? rows[0] : null; },
+  /* 0.21: مفتاح التفسير، مرة واحدة لكل جهاز (يتجدد إن تغيّر نص التفسير المشفّر في إصدار لاحق) */
+  async pullTafsirKey(c) {
+    try {
+      if (!['aya', 'asst', 'parent'].includes(this.role()) || typeof TAFSIR_BLOB === 'undefined' || Tafsir.has()) return;
+      const r = await fetch(`${c.url}/rest/v1/tafsir_key?select=key&id=eq.1`, { headers: this.headers() });
+      if (!r.ok) return;
+      const rows = await r.json();
+      if (this.sid() === c.id && Array.isArray(rows) && rows[0] && await Tafsir.accept(rows[0].key) && ['now', 'dash', 'tafsir'].includes(App.view)) this.recChanged = true;
+    } catch (e) { /* بلا شبكة: يُعاد في المزامنة التالية */ }
+  },
   async approveRecording(rec, send) {
     const c = this.cfg(); if (!c || this.role() !== 'parent') throw new Error('الموافقة لحساب ولي الأمر');
     if (!(await this.refresh())) throw new Error('انتهت الجلسة، أعد الدخول');
@@ -734,5 +745,18 @@ revoke all on function public.backup_events(text, bigint, text, int) from public
 grant execute on function public.set_backup_key(text) to authenticated;
 grant execute on function public.backup_status() to authenticated;
 grant execute on function public.backup_events(text, bigint, text, int) to anon, authenticated;
+-- ===== 0.21: التفسير داخل اللوحة =====
+-- نص التفسير في التطبيق مشفّراً (src/tafsir-data.js). مفتاحه هنا، لا يقرؤه إلا آية والمساعدة وولي الأمر.
+-- المفتاح يضعه المطوّر بالقيمة التي شُفّر بها النص؛ عند الانتقال إلى خادم جديد يُنسخ سطره من الخادم القديم
+create table if not exists public.tafsir_key (
+  id int primary key default 1 check (id = 1),
+  key text not null check (key ~ '^[0-9a-f]{64}$')
+);
+alter table public.tafsir_key enable row level security;
+drop policy if exists tafsir_key_read_family on public.tafsir_key;
+create policy tafsir_key_read_family on public.tafsir_key for select to authenticated
+  using ((select public.my_role()) in ('aya','asst','parent'));
+revoke all on public.tafsir_key from anon;
+grant select on public.tafsir_key to authenticated;
 -- ثم: Authentication > Users > أنشئ ثلاثة مستخدمين بالبريد وكلمة السر،
 -- ثم في Table Editor > profiles أضف صفاً لكل مستخدم: user_id (من صفحة المستخدم) و role: aya / asst / parent`;

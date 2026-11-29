@@ -88,6 +88,7 @@ Views.now = function () {
   if (App.role.id !== 'parent' && d.getDay() !== 5) wrap.append(el('div', { class: 'card' }, el('div', { class: 'row between' }, el('h2', { style: 'margin:0' }, 'يوم غير عادي؟'), el('button', { class: 'ghost small', onclick: () => cancelModal() }, 'إلغاء جلسات اليوم بسبب'))));
   wrap.append(el('div', { class: 'card' }, el('h2', null, 'تسجيل حر'), el('p', { class: 'muted small' }, 'خطأ أو ملاحظة خارج الجلسات.'), el('div', { class: 'btns' }, CHILD_ORDER.map(c => el('button', { onclick: () => errorModal(c) }, `خطأ · ${CHILDREN[c].name}`)), el('button', { class: 'ghost', onclick: () => noteModal() }, 'ملاحظة'), el('button', { class: 'ghost', onclick: undoLast }, '↶ تراجع'))));
   if (!Sync.cfg()) { const due = BackupReminder(); if (due) wrap.append(due); } /* في الوضع المحلي الجهاز هو النسخة الوحيدة */
+  { const hc = HalaqaCard(d); if (hc) wrap.append(hc); }
   return wrap;
 };
 
@@ -515,8 +516,8 @@ function MemorizeBox(c, a, st) {
   const span = () => nextAyahSpan(d.nextNew, d.nextLines[0] - 1, clampN(Number(nIn.value)));
   const shown = isLines(c) ? span() : (!d.pages[d.nextNew].linesDone && (half.checked || d.reduced) ? nextAyahSpan(d.nextNew, 0, 8) : d.nextLines);
   box.append(el('div', { class: 'row between' }, el('span', null, `الجديد: ${pagesText(d, d.nextNew, shown)}`), timerEl));
-  const tl = shown ? tafsirLinks(d.nextNew, shown[0], shown[1]) : [];
-  if (tl.length) box.append(el('div', { class: 'row small', style: 'gap:6px;flex-wrap:wrap' }, tl.map(t => el('button', { class: 'ghost small', onclick: () => AppShell.openExternal(t.url) }, t.label))));
+  /* 0.21: التفسير في مكانه تحت المقطع (كان رابطاً إلى صفحة خارجية في 0.18) */
+  { const ts = shown ? TafsirSection(ayatOfLines(d.nextNew, shown[0], shown[1])) : null; if (ts) box.append(ts); }
   if (isLines(c)) box.append(el('div', { class: 'row small' }, 'أسطر اليوم ', nIn, el('span', { class: 'muted' }, ` (أسطر آيات فقط، بلا اسم السورة والبسملة. المقدار اليومي ${d.dailyLines}، و4 على الأقل؛ تثبّته آية من صفحة الطفل ← «مقدار الحفظ اليومي»)`)));
   if (!isLines(c) && daysSoFar < 10) box.append(el('div', { class: 'muted' }, `أيام المعايرة: ${daysSoFar + 1} من 10 — نصف صفحة افتراضياً.`));
   if (d.paused && !a['override_' + c]) {

@@ -227,3 +227,27 @@ begin
   reset role;
   raise notice 'PASS: النسخة الأسبوعية (9 فحوص)';
 end $$;
+
+-- ===== 0.21: مفتاح التفسير للأدوار الثلاثة وحدها =====
+insert into public.tafsir_key (id, key) values (1, repeat('ab', 32)) on conflict (id) do nothing;
+do $$
+declare n int;
+begin
+  perform set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000a1', true); set local role authenticated;
+  select count(*) into n from public.tafsir_key; if n <> 1 then raise exception 'FAIL: آية لا تقرأ مفتاح التفسير'; end if;
+  perform public.t_zero('آية لا تغيّر المفتاح', $q$update public.tafsir_key set key = repeat('cd', 32)$q$);
+  reset role;
+  perform set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000a2', true); set local role authenticated;
+  select count(*) into n from public.tafsir_key; if n <> 1 then raise exception 'FAIL: المساعدة لا تقرأ مفتاح التفسير'; end if;
+  reset role;
+  perform set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000a3', true); set local role authenticated;
+  select count(*) into n from public.tafsir_key; if n <> 1 then raise exception 'FAIL: ولي الأمر لا يقرأ مفتاح التفسير'; end if;
+  reset role;
+  perform set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000a4', true); set local role authenticated;
+  select count(*) into n from public.tafsir_key; if n <> 0 then raise exception 'FAIL: حساب بلا دور قرأ المفتاح'; end if;
+  reset role;
+  perform set_config('request.jwt.claim.sub', '', true); set local role anon;
+  perform public.t_deny('الزائر وجهاز الطفل لا يقرآن المفتاح', 'select count(*) from public.tafsir_key');
+  reset role;
+  raise notice 'PASS: مفتاح التفسير (6 فحوص)';
+end $$;

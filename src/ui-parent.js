@@ -5,6 +5,7 @@ Views.dash = function () {
   { const su = SetupCard() || PinNudge(); if (su) wrap.append(su); }
   const due = BackupReminder(); if (due) wrap.append(due);
   { const rc = RecordingsCard(); if (rc) wrap.append(rc); }
+  { const hc = HalaqaCard(); if (hc) wrap.append(hc); }
   wrap.append(el('div', { class: 'grid2' }, CHILD_ORDER.map(c => { const h = healthOf(c); const d = h.st; return el('div', { class: 'card', style: 'margin:0;cursor:pointer', onclick: () => { App.sub.child = c; App.sub.ctab = 'summary'; App.view = 'children'; UI.rerender(); } },
     el('div', { class: 'row between' }, el('h2', { style: 'margin:0' }, CHILDREN[c].name), el('span', { class: 'light ' + h.light })),
     el('div', { class: 'kpi', style: 'margin-top:8px' }, el('div', null, el('div', { class: 'v' }, h.examGreen == null && !h.examIncomplete ? '—' : h.examIncomplete ? `${h.examN} من ${h.examNeed}` : `${h.examClean}/${h.examN}`), el('div', { class: 'k' }, h.examIncomplete ? 'فحص غير مكتمل' : h.examDay ? 'أخضر في الفحص' : 'لم يُفحص')), el('div', null, el('div', { class: 'v' }, h.gateFails), el('div', { class: 'k' }, 'سقوط بوابة')), el('div', null, el('div', { class: 'v' }, d.far.length ? d.maxGap : '—'), el('div', { class: 'k' }, d.far.length ? `يوماً منذ أقدم مراجعة · الحد ${d.gapRed}` : 'لا بعيد بعد'))),
