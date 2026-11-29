@@ -190,5 +190,13 @@ begin
   select x.status || '/' || x.recitation || '/' || x.judged_by into st from public.recording_verdicts(code) x;
   if st <> 'by-heart/correct/asst' then raise exception 'FAIL: الحكم عند الجهاز %', st; end if;
   reset role;
-  raise notice 'PASS: تسجيلات الأطفال (20 فحصاً)';
+  -- سقف الصوت المنتظر 150 ميغابايت للخادم كله
+  reset role;
+  insert into public.recordings (child, client_id, surah, from_ayah, to_ayah, kind, day, mime, bytes, chunks, status)
+    select 'c2', 'sub_fill_' || lpad(g::text, 4, '0'), 67, 1, 5, 'memorization', current_date, 'audio/webm', 12582912, 24, 'pending' from generate_series(1, 12) g;
+  set local role anon;
+  begin perform * from public.recording_begin(code, 'sub_test_cap1', 86, 1, 9, 'memorization', current_date, 'audio/webm', 6291457, 13); raise exception 'FAIL: تجاوز سقف الصوت المنتظر'; exception when sqlstate '53400' then null; end;
+  perform * from public.recording_begin(code, 'sub_test_cap2', 86, 1, 9, 'memorization', current_date, 'audio/webm', 6291456, 12);
+  reset role;
+  raise notice 'PASS: تسجيلات الأطفال (22 فحصاً)';
 end $$;

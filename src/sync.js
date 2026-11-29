@@ -605,6 +605,9 @@ begin
       raise exception 'pending limit' using errcode = '53400'; end if;
     if p_bytes is null or p_chunks is null or p_chunks <> ceil(p_bytes / 524288.0)::int then
       raise exception 'bad size' using errcode = '22023'; end if;
+    -- الخطة المجانية 500 ميغابايت: الصوت المنتظر كله لا يتجاوز 150 ميغابايت، فلا تمتلئ قاعدة اللوحة
+    if (select coalesce(sum(x.bytes), 0) from public.recordings x where x.status in ('uploading','awaiting','pending')) + p_bytes > 157286400 then
+      raise exception 'storage limit' using errcode = '53400'; end if;
     insert into public.recordings (child, client_id, surah, from_ayah, to_ayah, kind, day, mime, bytes, chunks)
       values (c, p_client_id, p_surah, p_from, p_to, p_kind, p_day, p_mime, p_bytes, p_chunks) returning * into r;
   end if;
