@@ -1,0 +1,18 @@
+Verifies
+Verified using v1 scheme (JAR signing): false
+Verified using v2 scheme (APK Signature Scheme v2): true
+Verified using v3 scheme (APK Signature Scheme v3): false
+Verified using v3.1 scheme (APK Signature Scheme v3.1): false
+Verified using v3.2 scheme (APK Signature Scheme v3.2): false
+Verified using v4 scheme (APK Signature Scheme v4): false
+Verified for SourceStamp: false
+Number of signers: 1
+V2 Signer: certificate DN: CN=Lawhat Muallima, O=Feras, C=EG
+V2 Signer: certificate SHA-256 digest: 504d53c1bee9198b08a7c499b5b7339764129beb85909b056ebe0164b73eccf1
+V2 Signer: certificate SHA-1 digest: 9c25e7d7a0bd588577d4737ea716801ca46e5084
+V2 Signer: certificate MD5 digest: a5501d09430495e3626f1562eeb7f2c9
+V2 Signer: key algorithm: RSA
+V2 Signer: key size (bits): 4096
+V2 Signer: public key SHA-256 digest: 40633574dfa8798de42a1e6b07ab49e992046544e4b162d1e539b2740625bc1a
+V2 Signer: public key SHA-1 digest: ffedbf4e767aff5296153edd86607d84a4992b58
+V2 Signer: public key MD5 digest: e11bcfc00bee2765eacc628e784e7a06
