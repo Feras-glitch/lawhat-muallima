@@ -1,0 +1,146 @@
+{
+ "info": {
+  "origin": "https://appassets.androidplatform.net",
+  "inApp": true,
+  "preview": true,
+  "idb": true,
+  "ver": "0.24.7",
+  "app": "0.24.7-preview (2407)",
+  "sw": 412,
+  "sh": 842,
+  "dpr": 2.625,
+  "persist": "داخل تطبيق أندرويد: البيانات في مساحة ال"
+ },
+ "results": {
+  "الواجهة داخل التطبيق: أصل https ثابت، قاعدة الجهاز، الجسر": {
+   "ok": true,
+   "data": {
+    "origin": "https://appassets.androidplatform.net",
+    "inApp": true,
+    "preview": true,
+    "idb": true,
+    "ver": "0.24.7",
+    "app": "0.24.7-preview (2407)",
+    "sw": 412,
+    "sh": 842,
+    "dpr": 2.625,
+    "persist": "داخل تطبيق أندرويد: البيانات في مساحة ال"
+   }
+  },
+  "تسجيل ملاحظة وحفظها": {
+   "ok": true,
+   "data": 1
+  },
+  "بعد إعادة تحميل الصفحة: الملاحظة باقية": {
+   "ok": true,
+   "data": 1
+  },
+  "بعد إيقاف التطبيق وتشغيله: الملاحظة باقية (قاعدة الجهاز دائمة)": {
+   "ok": true,
+   "data": 1
+  },
+  "أثناء الجلسة: نافذة التطبيق تطلب إبقاء الشاشة مضاءة": {
+   "ok": true,
+   "data": [
+    "fl=KEEP_SCREEN_ON LAYOUT_IN_SCREEN LAYOUT_INSET_DECOR SPLIT_TOUCH HARDWARE_ACCELERATED DRAWS_SYSTEM_BAR_BACKGROUNDS"
+   ]
+  },
+  "بعد قتل العملية أثناء الجلسة: الخطأ المسجل باقٍ والجلسة تعود من الخطوة نفسها": {
+   "ok": true,
+   "data": {
+    "killed": true,
+    "before": {
+     "sid": "mx5gk6naskmz",
+     "key": "2026-12-02|12:50|noon|c1",
+     "errSid": "mx5gk6naskmz"
+    },
+    "after": {
+     "active": true,
+     "sid": "mx5gk6naskmz",
+     "steps": [
+      "far",
+      "second"
+     ],
+     "err": 1,
+     "inSession": true
+    }
+   }
+  },
+  "زر الرجوع يغلق النافذة المفتوحة": {
+   "ok": true,
+   "data": {
+    "modal": false,
+    "view": "logs",
+    "focus": false
+   }
+  },
+  "الرجوع التالي يعود إلى الشاشة الرئيسية لا يخرج": {
+   "ok": true,
+   "data": {
+    "modal": false,
+    "view": "now",
+    "focus": false
+   }
+  },
+  "اختيار ملف للاستيراد يفتح نافذة ملفات النظام": {
+   "ok": true,
+   "data": [
+    "topResumedActivity=ActivityRecord{84e5130 u0 com.google.android.documentsui/com.android.documentsui.picker.PickActivity t12}",
+    "ResumedActivity: ActivityRecord{84e5130 u0 com.google.android.documentsui/com.android.documentsui.picker.PickActivity t12}"
+   ]
+  },
+  "إغلاق نافذة الملفات دون اختيار يعيد التطبيق سليماً": {
+   "ok": true,
+   "data": {
+    "ok": true,
+    "errors": 0,
+    "relogin": false,
+    "probe": 1
+   }
+  },
+  "الإعدادات تعرض بطاقة «تطبيق أندرويد»": {
+   "ok": true,
+   "data": true
+  },
+  "الدوران لا يعيد تحميل الصفحة (والأبعاد تنقلب)": {
+   "ok": true,
+   "data": {
+    "before": {
+     "m": 0.868725904232591,
+     "w": 412,
+     "h": 842
+    },
+    "after": {
+     "m": 0.868725904232591,
+     "w": 866,
+     "h": 364
+    }
+   }
+  },
+  "«السجلات» داخل التطبيق: أزرار التراجع ظاهرة": {
+   "ok": true,
+   "data": 4
+  },
+  "__gms_survived": {
+   "ok": true,
+   "data": false
+  },
+  "بعد إيقاف خدمات Google قسراً (بعد إعادة فتح التطبيق): كل السجلات بمعرّفاتها ومحتواها والجلسة وخطوتها مطابقة لما قبله، بلا أي كتابة بينهما": {
+   "ok": true,
+   "data": {
+    "before": {
+     "n": 6,
+     "hash": "d11f320a05cdea9d01cd36d8459b62b34139197c3265c61c18117a6235a8c6c2",
+     "sid": "mx5glj3dboo6",
+     "cur": 1
+    },
+    "after": {
+     "n": 6,
+     "hash": "d11f320a05cdea9d01cd36d8459b62b34139197c3265c61c18117a6235a8c6c2",
+     "sid": "mx5glj3dboo6",
+     "cur": 1
+    }
+   }
+  }
+ }
+}
